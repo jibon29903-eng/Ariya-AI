@@ -1,0 +1,117 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
+import com.example.model.AppThemeMode
+import com.example.model.VoicePersona
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.ariyaDataStore: DataStore<Preferences> by preferencesDataStore(name = "ariya_preferences")
+
+data class UserPreferences(
+    val userName: String = "বন্ধু",
+    val language: AppLanguage = AppLanguage.BENGALI,
+    val voicePersona: VoicePersona = VoicePersona.MAYA,
+    val themeMode: AppThemeMode = AppThemeMode.FUTURISTIC_NAVY,
+    val memoryEnabled: Boolean = true,
+    val sensitiveDataGuardEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val prayerCityId: String = "dhaka",
+    val tradingDailyLossLimit: Double = 50.0,
+    val tradingStrictMode: Boolean = true,
+    val tradingOtcEnabled: Boolean = false,
+    val tradingMaxEntriesPerDay: Int = 5
+)
+
+class UserPreferencesRepository(private val context: Context) {
+    private object Keys {
+        val USER_NAME = stringPreferencesKey("user_name")
+        val LANGUAGE = stringPreferencesKey("language_code")
+        val VOICE_PERSONA = stringPreferencesKey("voice_persona_id")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
+        val SENSITIVE_GUARD = booleanPreferencesKey("sensitive_guard_enabled")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val PRAYER_CITY_ID = stringPreferencesKey("prayer_city_id")
+        val TRADING_LOSS_LIMIT = doublePreferencesKey("trading_daily_loss_limit")
+        val TRADING_STRICT_MODE = booleanPreferencesKey("trading_strict_mode")
+        val TRADING_OTC_ENABLED = booleanPreferencesKey("trading_otc_enabled")
+        val TRADING_MAX_ENTRIES = intPreferencesKey("trading_max_entries_per_day")
+    }
+
+    val preferences: Flow<UserPreferences> = context.ariyaDataStore.data.map { prefs ->
+        UserPreferences(
+            userName = prefs[Keys.USER_NAME] ?: "বন্ধু",
+            language = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: AppLanguage.BENGALI.code),
+            voicePersona = VoicePersona.fromId(prefs[Keys.VOICE_PERSONA] ?: VoicePersona.MAYA.id),
+            themeMode = AppThemeMode.fromId(prefs[Keys.THEME_MODE] ?: AppThemeMode.FUTURISTIC_NAVY.id),
+            memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
+            sensitiveDataGuardEnabled = prefs[Keys.SENSITIVE_GUARD] ?: true,
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            prayerCityId = prefs[Keys.PRAYER_CITY_ID] ?: "dhaka",
+            tradingDailyLossLimit = prefs[Keys.TRADING_LOSS_LIMIT] ?: 50.0,
+            tradingStrictMode = prefs[Keys.TRADING_STRICT_MODE] ?: true,
+            tradingOtcEnabled = prefs[Keys.TRADING_OTC_ENABLED] ?: false,
+            tradingMaxEntriesPerDay = (prefs[Keys.TRADING_MAX_ENTRIES] ?: 5).coerceIn(1, 5)
+        )
+    }
+
+    suspend fun setUserName(name: String) {
+        context.ariyaDataStore.edit { it[Keys.USER_NAME] = name.trim().ifEmpty { "বন্ধু" } }
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        context.ariyaDataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setVoicePersona(persona: VoicePersona) {
+        context.ariyaDataStore.edit { it[Keys.VOICE_PERSONA] = persona.id }
+    }
+
+    suspend fun setThemeMode(themeMode: AppThemeMode) {
+        context.ariyaDataStore.edit { it[Keys.THEME_MODE] = themeMode.id }
+    }
+
+    suspend fun setMemoryEnabled(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.MEMORY_ENABLED] = enabled }
+    }
+
+    suspend fun setSensitiveDataGuardEnabled(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.SENSITIVE_GUARD] = enabled }
+    }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setPrayerCityId(cityId: String) {
+        context.ariyaDataStore.edit { it[Keys.PRAYER_CITY_ID] = cityId }
+    }
+
+    suspend fun updateTradingSettings(
+        dailyLossLimit: Double,
+        strictMode: Boolean,
+        otcEnabled: Boolean,
+        maxEntriesPerDay: Int
+    ) {
+        context.ariyaDataStore.edit { prefs ->
+            prefs[Keys.TRADING_LOSS_LIMIT] = dailyLossLimit.coerceAtLeast(1.0)
+            prefs[Keys.TRADING_STRICT_MODE] = strictMode
+            prefs[Keys.TRADING_OTC_ENABLED] = otcEnabled
+            prefs[Keys.TRADING_MAX_ENTRIES] = maxEntriesPerDay.coerceIn(1, 5)
+        }
+    }
+
+    suspend fun resetAll() {
+        context.ariyaDataStore.edit { it.clear() }
+    }
+}

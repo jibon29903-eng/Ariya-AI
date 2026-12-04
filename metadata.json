@@ -1,0 +1,6 @@
+{
+  "name": "Ariya AI",
+  "description": "Personal AI assistant for Android with Bengali-first Gemini AI chat, voice assistant, Arabic-Bengali translator, Camera AI, memory, daily life planner, trading guard, and privacy-first modular tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

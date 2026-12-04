@@ -1,0 +1,210 @@
+package com.example.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import com.example.model.AppLanguage
+import com.example.model.VoicePersona
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+
+private const val TAG = "AriyaSpeechManager"
+
+class AriyaSpeechManager(private val context: Context) {
+
+    private val _isListening = MutableStateFlow(false)
+    val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    private val _isSpeaking = MutableStateFlow(false)
+    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _partialTranscript = MutableStateFlow("")
+    val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
+
+    private val _speechError = MutableStateFlow<String?>(null)
+    val speechError: StateFlow<String?> = _speechError.asStateFlow()
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var isTtsReady = false
+
+    init {
+        initTts()
+    }
+
+    private fun initTts() {
+        try {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                isTtsReady = (status == TextToSpeech.SUCCESS)
+                if (isTtsReady) {
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            _isSpeaking.value = true
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            _isSpeaking.value = false
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            _isSpeaking.value = false
+                        }
+                    })
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize TextToSpeech", e)
+        }
+    }
+
+    fun isRecognitionAvailable(): Boolean =
+        SpeechRecognizer.isRecognitionAvailable(context)
+
+    fun startListening(
+        language: AppLanguage,
+        onFinalResult: (String) -> Unit
+    ) {
+        _speechError.value = null
+        _partialTranscript.value = ""
+
+        if (!isRecognitionAvailable()) {
+            _speechError.value = when (language) {
+                AppLanguage.BENGALI -> "এই ডিভাইসে ভয়েস রিকগনিশন সার্ভিস উপলব্ধ নয়। নিচের টেক্সট বক্সে টাইপ করে কথা বলুন।"
+                AppLanguage.ARABIC -> "خدمة التعرف على الصوت غير متوفرة على هذا الجهاز. يمكنك الكتابة أدناه."
+                AppLanguage.ENGLISH -> "Speech recognition service is unavailable on this device. Please type below."
+            }
+            return
+        }
+
+        try {
+            speechRecognizer?.destroy()
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    _isListening.value = true
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    _isListening.value = false
+                }
+
+                override fun onError(error: Int) {
+                    _isListening.value = false
+                    _speechError.value = mapSpeechError(error, language)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    _isListening.value = false
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        _partialTranscript.value = text
+                        onFinalResult(text)
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        _partialTranscript.value = text
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.bcp47Tag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            recognizer.startListening(intent)
+        } catch (e: Exception) {
+            _isListening.value = false
+            _speechError.value = e.localizedMessage ?: "Failed to start microphone recognition."
+        }
+    }
+
+    fun stopListening() {
+        try {
+            speechRecognizer?.stopListening()
+        } catch (_: Exception) {
+        }
+        _isListening.value = false
+    }
+
+    fun speak(
+        text: String,
+        language: AppLanguage,
+        persona: VoicePersona
+    ) {
+        val engine = tts ?: return
+        if (!isTtsReady || text.isBlank()) return
+
+        val locale = Locale.forLanguageTag(language.bcp47Tag)
+        val langResult = engine.setLanguage(locale)
+        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+            engine.setLanguage(Locale.ENGLISH)
+        }
+        engine.setPitch(persona.pitch)
+        engine.setSpeechRate(persona.speechRate)
+        val cleanText = text.replace("**", "").replace("#", "").take(3800)
+        engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "ariya_${System.currentTimeMillis()}")
+    }
+
+    fun stopSpeaking() {
+        tts?.stop()
+        _isSpeaking.value = false
+    }
+
+    fun clearError() {
+        _speechError.value = null
+    }
+
+    fun destroy() {
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+        } catch (_: Exception) {
+        }
+        try {
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun mapSpeechError(errorCode: Int, language: AppLanguage): String = when (errorCode) {
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> when (language) {
+            AppLanguage.BENGALI -> "স্পষ্ট কোনো কথা শোনা যায়নি। আবার চেষ্টা করুন বা নিচে লিখুন।"
+            AppLanguage.ARABIC -> "لم يتم التقاط صوت واضح. حاول مرة أخرى أو اكتب أدناه."
+            AppLanguage.ENGLISH -> "No speech detected. Try again or type below."
+        }
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> when (language) {
+            AppLanguage.BENGALI -> "মাইক্রোফোনের অনুমতি প্রয়োজন।"
+            AppLanguage.ARABIC -> "مطلوب إذن الميكروفون."
+            AppLanguage.ENGLISH -> "Microphone permission is required."
+        }
+        else -> when (language) {
+            AppLanguage.BENGALI -> "ভয়েস ইনপুটে সমস্যা হয়েছে (কোড $errorCode)। আবার চেষ্টা করুন।"
+            AppLanguage.ARABIC -> "تعذر التعرف على الصوت (رمز $errorCode)."
+            AppLanguage.ENGLISH -> "Speech input error (code $errorCode). Please retry."
+        }
+    }
+}

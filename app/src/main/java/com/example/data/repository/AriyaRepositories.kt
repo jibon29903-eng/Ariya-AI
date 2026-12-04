@@ -1,0 +1,290 @@
+package com.example.data.repository
+
+import com.example.data.local.ChatDao
+import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ConversationSessionEntity
+import com.example.data.local.ExpenseDao
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.MemoryDao
+import com.example.data.local.MemoryEntity
+import com.example.data.local.PlannerDao
+import com.example.data.local.PlannerTaskEntity
+import com.example.data.local.PluginDao
+import com.example.data.local.PluginStateEntity
+import com.example.data.local.TradingDao
+import com.example.data.local.TradingEntryEntity
+import com.example.model.AriyaModuleId
+import com.example.model.AriyaPluginSpec
+import com.example.security.SensitiveDataFilter
+import kotlinx.coroutines.flow.Flow
+
+class ChatRepository(private val chatDao: ChatDao) {
+    val sessions: Flow<List<ConversationSessionEntity>> = chatDao.observeSessions()
+
+    fun observeMessages(sessionId: Long): Flow<List<ChatMessageEntity>> =
+        chatDao.observeMessages(sessionId)
+
+    suspend fun getMessagesOnce(sessionId: Long): List<ChatMessageEntity> =
+        chatDao.getMessagesOnce(sessionId)
+
+    suspend fun createSession(title: String, moduleId: String, languageCode: String): Long {
+        val now = System.currentTimeMillis()
+        return chatDao.insertSession(
+            ConversationSessionEntity(
+                title = title,
+                moduleId = moduleId,
+                languageCode = languageCode,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun addMessage(
+        sessionId: Long,
+        role: String,
+        text: String,
+        isError: Boolean = false,
+        moduleTag: String = "chat_ai"
+    ): Long {
+        val now = System.currentTimeMillis()
+        chatDao.touchSession(sessionId, now)
+        return chatDao.insertMessage(
+            ChatMessageEntity(
+                sessionId = sessionId,
+                role = role,
+                text = text,
+                timestamp = now,
+                isError = isError,
+                moduleTag = moduleTag
+            )
+        )
+    }
+
+    suspend fun updateSessionTitle(sessionId: Long, title: String) {
+        chatDao.updateSessionTitle(sessionId, title.take(48), System.currentTimeMillis())
+    }
+
+    suspend fun deleteMessage(messageId: Long) = chatDao.deleteMessage(messageId)
+
+    suspend fun clearSessionMessages(sessionId: Long) = chatDao.clearMessagesForSession(sessionId)
+
+    suspend fun deleteSession(sessionId: Long) = chatDao.deleteSession(sessionId)
+
+    suspend fun deleteAllSessions() = chatDao.deleteAllSessions()
+}
+
+sealed interface MemorySaveResult {
+    data object Saved : MemorySaveResult
+    data class Blocked(val reason: String) : MemorySaveResult
+}
+
+class MemoryRepository(private val memoryDao: MemoryDao) {
+    val memories: Flow<List<MemoryEntity>> = memoryDao.observeAllMemories()
+
+    suspend fun getMemoriesOnce(): List<MemoryEntity> = memoryDao.getMemoriesOnce()
+
+    suspend fun addMemory(
+        title: String,
+        content: String,
+        category: String,
+        enforceSensitiveGuard: Boolean
+    ): MemorySaveResult {
+        if (enforceSensitiveGuard) {
+            val blocked = SensitiveDataFilter.getBlockedReason("$title $content")
+            if (blocked != null) return MemorySaveResult.Blocked(blocked)
+        }
+        val now = System.currentTimeMillis()
+        memoryDao.insertMemory(
+            MemoryEntity(
+                title = title.trim(),
+                content = content.trim(),
+                category = category.trim().ifEmpty { "General" },
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        return MemorySaveResult.Saved
+    }
+
+    suspend fun updateMemory(
+        memory: MemoryEntity,
+        title: String,
+        content: String,
+        category: String,
+        enforceSensitiveGuard: Boolean
+    ): MemorySaveResult {
+        if (enforceSensitiveGuard) {
+            val blocked = SensitiveDataFilter.getBlockedReason("$title $content")
+            if (blocked != null) return MemorySaveResult.Blocked(blocked)
+        }
+        memoryDao.updateMemory(
+            memory.copy(
+                title = title.trim(),
+                content = content.trim(),
+                category = category.trim().ifEmpty { "General" },
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        return MemorySaveResult.Saved
+    }
+
+    suspend fun deleteMemory(id: Long) = memoryDao.deleteMemoryById(id)
+
+    suspend fun clearAllMemories() = memoryDao.clearAllMemories()
+}
+
+class PlannerRepository(private val plannerDao: PlannerDao) {
+    val tasks: Flow<List<PlannerTaskEntity>> = plannerDao.observeTasks()
+
+    suspend fun addTask(title: String, category: String, scheduledTime: String) {
+        plannerDao.insertTask(
+            PlannerTaskEntity(
+                title = title.trim(),
+                category = category,
+                scheduledTime = scheduledTime.trim().ifEmpty { "Anytime" }
+            )
+        )
+    }
+
+    suspend fun toggleTask(id: Long, completed: Boolean) = plannerDao.setTaskCompleted(id, completed)
+
+    suspend fun deleteTask(id: Long) = plannerDao.deleteTask(id)
+
+    suspend fun clearAllTasks() = plannerDao.clearAllTasks()
+}
+
+class TradingRepository(private val tradingDao: TradingDao) {
+    fun observeDayEntries(dayKey: String): Flow<List<TradingEntryEntity>> =
+        tradingDao.observeEntriesForDay(dayKey)
+
+    val recentEntries: Flow<List<TradingEntryEntity>> = tradingDao.observeRecentEntries()
+
+    suspend fun logEntry(entry: TradingEntryEntity) = tradingDao.insertEntry(entry)
+
+    suspend fun deleteEntry(id: Long) = tradingDao.deleteEntry(id)
+
+    suspend fun clearAll() = tradingDao.clearAllEntries()
+}
+
+class ExpenseRepository(private val expenseDao: ExpenseDao) {
+    val expenses: Flow<List<ExpenseEntity>> = expenseDao.observeAllExpenses()
+
+    suspend fun addExpense(title: String, amount: Double, category: String, isIncome: Boolean, note: String) {
+        expenseDao.insertExpense(
+            ExpenseEntity(
+                title = title.trim(),
+                amount = amount,
+                category = category,
+                isIncome = isIncome,
+                note = note.trim()
+            )
+        )
+    }
+
+    suspend fun deleteExpense(id: Long) = expenseDao.deleteExpense(id)
+
+    suspend fun clearAll() = expenseDao.clearAllExpenses()
+}
+
+class PluginRepository(private val pluginDao: PluginDao) {
+    val catalog: List<AriyaPluginSpec> = listOf(
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.CHAT_AI,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "মূল কথোপকথন ও প্রশ্নোত্তর ইঞ্জিন",
+            capabilitySummaryEn = "Core conversational AI engine",
+            isCoreAlwaysOn = true
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.VOICE_AI,
+            declaredPermissions = listOf("RECORD_AUDIO", "INTERNET"),
+            capabilitySummaryBn = "মাইক্রোফোন ইনপুট ও বাংলা/ইংরেজি/আরবি কণ্ঠস্বর",
+            capabilitySummaryEn = "Speech recognition & spoken responses"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.TRANSLATION_AI,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "আরবি ↔ বাংলা অনুবাদ ও সৌদি কর্মক্ষেত্র সহায়তা",
+            capabilitySummaryEn = "Arabic-Bengali translation & Saudi workplace guide"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.CAMERA_AI,
+            declaredPermissions = listOf("CAMERA", "INTERNET"),
+            capabilitySummaryBn = "ছবি বিশ্লেষণ করে বাংলায় সহজ ব্যাখ্যা",
+            capabilitySummaryEn = "Image & document vision explanation"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.MEMORY,
+            declaredPermissions = listOf("LOCAL_STORAGE"),
+            capabilitySummaryBn = "ব্যক্তিগত পছন্দ ও নোট লোকাল ডেটাবেসে সংরক্ষণ",
+            capabilitySummaryEn = "Private local memory vault"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.DAILY_PLANNER,
+            declaredPermissions = listOf("LOCAL_STORAGE"),
+            capabilitySummaryBn = "দৈনিক কাজের তালিকা ও নামাজের সময়সূচি",
+            capabilitySummaryEn = "Daily tasks & manual-city prayer times"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.LEARNING_TUTOR,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "বিষয়ভিত্তিক টিউশন, সহজ ব্যাখ্যা ও কুইজ",
+            capabilitySummaryEn = "Structured topic tutor & practice quizzes"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.JOB_ASSISTANT,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "সিভি ড্রাফট, ইন্টারভিউ প্রশ্ন ও পেশাদার প্রস্তুতি",
+            capabilitySummaryEn = "CV drafting & interview preparation"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.EXPENSE_MANAGER,
+            declaredPermissions = listOf("LOCAL_STORAGE", "INTERNET"),
+            capabilitySummaryBn = "আয়-ব্যয় ট্র্যাকার ও AI সঞ্চয় পরামর্শ",
+            capabilitySummaryEn = "Expense ledger & AI budget insight"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.TRAVEL_ASSISTANT,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "ভ্রমণ রুট, প্যাকিং তালিকা ও দরকারি বাক্য",
+            capabilitySummaryEn = "Travel checklists & local phrase guide"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.SMART_WRITER,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "মেসেজ, ইমেইল ও আবেদনপত্র সুন্দরভাবে লেখা",
+            capabilitySummaryEn = "Polite message & email composer"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.TRADING_GUARD,
+            declaredPermissions = listOf("LOCAL_STORAGE"),
+            capabilitySummaryBn = "Quotex Real Market শিক্ষামূলক অনুশীলন ও রিস্ক গার্ড",
+            capabilitySummaryEn = "Educational Quotex practice & strict risk control"
+        )
+    )
+
+    val pluginStates: Flow<List<PluginStateEntity>> = pluginDao.observePluginStates()
+
+    suspend fun ensureSeeded() {
+        val defaults = catalog.map { spec ->
+            PluginStateEntity(
+                pluginId = spec.moduleId.id,
+                isEnabled = true,
+                permissionApproved = spec.moduleId.requiresSensitivePermission == null
+            )
+        }
+        pluginDao.insertAllIgnore(defaults)
+    }
+
+    suspend fun setPluginState(pluginId: String, enabled: Boolean, permissionApproved: Boolean) {
+        pluginDao.upsertPluginState(
+            PluginStateEntity(
+                pluginId = pluginId,
+                isEnabled = enabled,
+                permissionApproved = permissionApproved,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+}

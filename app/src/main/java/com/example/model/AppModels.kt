@@ -1,0 +1,153 @@
+package com.example.model
+
+enum class AppLanguage(
+    val code: String,
+    val nativeName: String,
+    val englishName: String,
+    val bcp47Tag: String
+) {
+    BENGALI("bn", "বাংলা", "Bengali", "bn-BD"),
+    ENGLISH("en", "English", "English", "en-US"),
+    ARABIC("ar", "العربية", "Arabic", "ar-SA");
+
+    companion object {
+        fun fromCode(code: String): AppLanguage =
+            entries.firstOrNull { it.code == code } ?: BENGALI
+    }
+}
+
+enum class VoicePersona(
+    val id: String,
+    val englishName: String,
+    val bengaliName: String,
+    val subtitleBn: String,
+    val subtitleEn: String,
+    val pitch: Float,
+    val speechRate: Float,
+    val stylePrompt: String
+) {
+    MAYA(
+        id = "maya",
+        englishName = "Maya",
+        bengaliName = "মায়া",
+        subtitleBn = "আন্তরিক ও শান্ত কণ্ঠ",
+        subtitleEn = "Warm & Calm Companion",
+        pitch = 1.06f,
+        speechRate = 0.95f,
+        stylePrompt = "Speak warmly, gently, and reassuringly like a trusted friend."
+    ),
+    TISHA(
+        id = "tisha",
+        englishName = "Tisha",
+        bengaliName = "তিশা",
+        subtitleBn = "প্রাণবন্ত ও দ্রুত সহায়ক",
+        subtitleEn = "Bright & Energetic Helper",
+        pitch = 1.14f,
+        speechRate = 1.04f,
+        stylePrompt = "Be upbeat, clear, concise, and encouraging."
+    ),
+    AYESHA(
+        id = "ayesha",
+        englishName = "Ayesha",
+        bengaliName = "আয়েশা",
+        subtitleBn = "মার্জিত ও প্রজ্ঞাময়ী",
+        subtitleEn = "Thoughtful & Polite Guide",
+        pitch = 0.96f,
+        speechRate = 0.92f,
+        stylePrompt = "Be respectful, measured, articulate, and calm."
+    ),
+    TANIA(
+        id = "tania",
+        englishName = "Tania",
+        bengaliName = "তানিয়া",
+        subtitleBn = "স্মার্ট ও পেশাদার",
+        subtitleEn = "Crisp & Professional",
+        pitch = 1.02f,
+        speechRate = 1.0f,
+        stylePrompt = "Be focused, structured, practical, and respectful."
+    );
+
+    companion object {
+        fun fromId(id: String): VoicePersona =
+            entries.firstOrNull { it.id == id } ?: MAYA
+    }
+}
+
+enum class AppThemeMode(val id: String, val labelEn: String, val labelBn: String) {
+    FUTURISTIC_NAVY("navy", "Futuristic Navy", "ফিউচারিস্টিক নেভি"),
+    CYBER_CYAN("cyan", "Midnight Cyan", "মিডনাইট সায়ান"),
+    DAYLIGHT_CLEAN("light", "Clean Daylight", "পরিচ্ছন্ন লাইট");
+
+    companion object {
+        fun fromId(id: String): AppThemeMode =
+            entries.firstOrNull { it.id == id } ?: FUTURISTIC_NAVY
+    }
+}
+
+enum class AriyaModuleId(
+    val id: String,
+    val titleEn: String,
+    val titleBn: String,
+    val descriptionBn: String,
+    val descriptionEn: String,
+    val requiresSensitivePermission: String? = null
+) {
+    CHAT_AI("chat_ai", "Chat AI", "চ্যাট AI", "বাংলা, ইংরেজি ও আরবিতে স্মার্ট কথোপকথন", "Natural multi-language AI chat"),
+    VOICE_AI("voice_ai", "Voice AI", "ভয়েস AI", "ভয়েসে কথা বলুন ও শুনুন (মায়া/তিশা/আয়েশা/তানিয়া)", "Hands-free speech input & personas", "RECORD_AUDIO"),
+    TRANSLATION_AI("translation_ai", "Translation AI", "আরবি-বাংলা অনুবাদক", "সৌদি কর্মক্ষেত্র ও দৈনন্দিন আরবি-বাংলা অনুবাদ", "Arabic ↔ Bengali + pronunciation & Saudi tips"),
+    CAMERA_AI("camera_ai", "Camera AI", "ক্যামেরা AI", "ছবি তুলে বা গ্যালারি থেকে বাংলায় ব্যাখ্যা জানুন", "Capture or pick photo for Bengali explanation", "CAMERA"),
+    MEMORY("memory", "Memory", "মেমোরি সিস্টেম", "গুরুত্বপূর্ণ তথ্য নিরাপদে সংরক্ষণ ও নিয়ন্ত্রণ", "Private long-term preferences & notes"),
+    DAILY_PLANNER("daily_planner", "Daily Planner", "দৈনন্দিন ও নামাজ সূচি", "কাজ, রিমাইন্ডার তালিকা ও নামাজের সময়", "Tasks, schedule & city prayer times"),
+    LEARNING_TUTOR("learning_tutor", "Learning Tutor", "লার্নিং টিউটর", "সহজ ভাষায় যেকোনো বিষয় শিখুন ও কুইজ দিন", "Step-by-step tutor & practice quizzes"),
+    JOB_ASSISTANT("job_assistant", "Job Assistant", "চাকরি সহায়ক", "সিভি, ইন্টারভিউ ও কর্মক্ষেত্র প্রস্তুতি", "CV, interview prep & workplace guidance"),
+    EXPENSE_MANAGER("expense_manager", "Expense Manager", "খরচ ব্যবস্থাপক", "দৈনিক আয়-ব্যয় হিসাব ও AI পরামর্শ", "Track daily expenses & get AI insights"),
+    TRAVEL_ASSISTANT("travel_assistant", "Travel Assistant", "ভ্রমণ সহায়ক", "ভ্রমণ পরিকল্পনা, প্যাকিং ও দরকারি বাক্য", "Itineraries, checklists & travel phrases"),
+    SMART_WRITER("smart_writer", "Smart Message Writer", "স্মার্ট মেসেজ লেখক", "পেশাদার বা সৌজন্যমূলক মেসেজ লিখে নিন", "Craft polite messages in BN / EN / AR"),
+    SECURITY_MANAGER("security_manager", "Security Manager", "সিকিউরিটি ও প্রাইভেসি", "পারমিশন যাচাই ও লোকাল ডেটা নিয়ন্ত্রণ", "Permissions audit & data deletion controls"),
+    PLUGIN_MANAGER("plugin_manager", "Plugin Manager", "প্লাগইন স্টোর", "নিরাপদ মডিউল চালু/বন্ধ ও অনুমতি নিয়ন্ত্রণ", "Enable/disable modules & permissions"),
+    TRADING_GUARD("trading_guard", "Trading Guard", "ট্রেডিং গার্ড (শিক্ষামূলক)", "Quotex Real Market রিস্ক ডিসিপ্লিন ও অনুশীলন", "Educational practice & strict risk limits");
+
+    companion object {
+        fun fromId(id: String): AriyaModuleId =
+            entries.firstOrNull { it.id == id } ?: CHAT_AI
+    }
+}
+
+data class TranslationResult(
+    val originalText: String,
+    val translatedText: String,
+    val bengaliPronunciation: String,
+    val simpleExplanation: String,
+    val saudiContextNote: String
+)
+
+data class CityLocation(
+    val id: String,
+    val nameEn: String,
+    val nameBn: String,
+    val latitude: Double,
+    val longitude: Double,
+    val timezoneOffsetHours: Double
+)
+
+data class PrayerTimesSummary(
+    val city: CityLocation,
+    val dateLabel: String,
+    val fajr: String,
+    val sunrise: String,
+    val dhuhr: String,
+    val asr: String,
+    val maghrib: String,
+    val isha: String,
+    val nextPrayerNameBn: String,
+    val nextPrayerNameEn: String,
+    val nextPrayerTime: String
+)
+
+data class AriyaPluginSpec(
+    val moduleId: AriyaModuleId,
+    val declaredPermissions: List<String>,
+    val capabilitySummaryBn: String,
+    val capabilitySummaryEn: String,
+    val isCoreAlwaysOn: Boolean = false
+)
