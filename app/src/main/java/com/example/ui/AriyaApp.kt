@@ -57,9 +57,12 @@ import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ExpenseManagerScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MemoryScreen
+import com.example.ui.screens.MobileControlScreen
 import com.example.ui.screens.ModulesHubScreen
+import com.example.ui.screens.PermissionsDashboardScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.PluginsScreen
+import com.example.ui.screens.ScreenIntelligenceScreen
 import com.example.ui.screens.SecurityScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TradingGuardScreen
@@ -71,7 +74,9 @@ import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MemoryViewModel
+import com.example.ui.viewmodel.MobileControlViewModel
 import com.example.ui.viewmodel.PlannerViewModel
+import com.example.ui.viewmodel.ScreenIntelligenceViewModel
 import com.example.ui.viewmodel.SecurityPluginViewModel
 import com.example.ui.viewmodel.TradingGuardViewModel
 import com.example.ui.viewmodel.TranslatorViewModel
@@ -96,6 +101,8 @@ fun AriyaApp(container: AppContainer) {
     val tradingGuardViewModel: TradingGuardViewModel = viewModel(factory = TradingGuardViewModel.Factory(container))
     val expenseViewModel: ExpenseViewModel = viewModel(factory = ExpenseViewModel.Factory(container))
     val securityPluginViewModel: SecurityPluginViewModel = viewModel(factory = SecurityPluginViewModel.Factory(container))
+    val mobileControlViewModel: MobileControlViewModel = viewModel(factory = MobileControlViewModel.Factory(container))
+    val screenIntelligenceViewModel: ScreenIntelligenceViewModel = viewModel(factory = ScreenIntelligenceViewModel.Factory(container))
 
     val preferences by mainViewModel.preferences.collectAsStateWithLifecycle()
     val pluginStates by mainViewModel.pluginStates.collectAsStateWithLifecycle()
@@ -134,6 +141,9 @@ fun AriyaApp(container: AppContainer) {
                 navigateTopLevel(AriyaRoutes.CHAT)
             }
             AriyaModuleId.VOICE_AI -> navigateTopLevel(AriyaRoutes.VOICE)
+            AriyaModuleId.MOBILE_CONTROL -> navController.navigate(AriyaRoutes.MOBILE_CONTROL)
+            AriyaModuleId.SCREEN_INTELLIGENCE -> navController.navigate(AriyaRoutes.SCREEN_INTELLIGENCE)
+            AriyaModuleId.PERMISSION_DASHBOARD -> navController.navigate(AriyaRoutes.PERMISSIONS_DASHBOARD)
             AriyaModuleId.TRANSLATION_AI -> navController.navigate(AriyaRoutes.TRANSLATOR)
             AriyaModuleId.CAMERA_AI -> navController.navigate(AriyaRoutes.CAMERA_AI)
             AriyaModuleId.MEMORY -> navController.navigate(AriyaRoutes.MEMORY)
@@ -230,6 +240,9 @@ fun AriyaApp(container: AppContainer) {
                     tradingGuardViewModel = tradingGuardViewModel,
                     expenseViewModel = expenseViewModel,
                     securityPluginViewModel = securityPluginViewModel,
+                    mobileControlViewModel = mobileControlViewModel,
+                    screenIntelligenceViewModel = screenIntelligenceViewModel,
+                    actionEngine = container.androidActionEngine,
                     onNavigateTopLevel = ::navigateTopLevel,
                     onOpenModule = ::openModule,
                     modifier = Modifier.weight(1f)
@@ -255,6 +268,9 @@ private fun AriyaNavHost(
     tradingGuardViewModel: TradingGuardViewModel,
     expenseViewModel: ExpenseViewModel,
     securityPluginViewModel: SecurityPluginViewModel,
+    mobileControlViewModel: MobileControlViewModel,
+    screenIntelligenceViewModel: ScreenIntelligenceViewModel,
+    actionEngine: com.example.domain.AndroidActionEngine,
     onNavigateTopLevel: (String) -> Unit,
     onOpenModule: (AriyaModuleId) -> Unit,
     modifier: Modifier = Modifier
@@ -321,7 +337,14 @@ private fun AriyaNavHost(
                 VoiceScreen(
                     preferences = preferences,
                     viewModel = voiceViewModel,
-                    onLanguageChange = mainViewModel::setLanguage
+                    onLanguageChange = mainViewModel::setLanguage,
+                    onNavigate = { route ->
+                        if (route in listOf(AriyaRoutes.HOME, AriyaRoutes.CHAT, AriyaRoutes.VOICE, AriyaRoutes.HUB, AriyaRoutes.SETTINGS)) {
+                            onNavigateTopLevel(route)
+                        } else {
+                            navController.navigate(route)
+                        }
+                    }
                 )
             } else {
                 DisabledPluginScreen(
@@ -345,10 +368,55 @@ private fun AriyaNavHost(
                 onSetUserName = mainViewModel::setUserName,
                 onSetLanguage = mainViewModel::setLanguage,
                 onSetVoicePersona = mainViewModel::setVoicePersona,
+                onSetVoiceTuning = mainViewModel::setVoiceTuning,
+                onSetControlMode = mainViewModel::setControlMode,
                 onSetThemeMode = mainViewModel::setThemeMode,
                 onSetMemoryEnabled = mainViewModel::setMemoryEnabled,
                 onSetNotificationsEnabled = mainViewModel::setNotificationsEnabled,
                 onNavigate = { navController.navigate(it) }
+            )
+        }
+
+        composable(AriyaRoutes.MOBILE_CONTROL) {
+            if (isEnabled(AriyaModuleId.MOBILE_CONTROL)) {
+                MobileControlScreen(
+                    preferences = preferences,
+                    viewModel = mobileControlViewModel,
+                    onNavigate = { navController.navigate(it) },
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                DisabledPluginScreen(
+                    title = AriyaModuleId.MOBILE_CONTROL.titleBn,
+                    onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
+                )
+            }
+        }
+
+        composable(AriyaRoutes.SCREEN_INTELLIGENCE) {
+            if (isEnabled(AriyaModuleId.SCREEN_INTELLIGENCE)) {
+                ScreenIntelligenceScreen(
+                    preferences = preferences,
+                    viewModel = screenIntelligenceViewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                DisabledPluginScreen(
+                    title = AriyaModuleId.SCREEN_INTELLIGENCE.titleBn,
+                    onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
+                )
+            }
+        }
+
+        composable(AriyaRoutes.PERMISSIONS_DASHBOARD) {
+            PermissionsDashboardScreen(
+                preferences = preferences,
+                actionEngine = actionEngine,
+                onToggleFeature = mainViewModel::setFeatureToggle,
+                onToggleNotifications = mainViewModel::setNotificationsEnabled,
+                onEmergencyStopAll = mainViewModel::emergencyStopAll,
+                onNavigate = { navController.navigate(it) },
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -424,6 +492,7 @@ private fun AriyaNavHost(
                 preferences = preferences,
                 viewModel = securityPluginViewModel,
                 onToggleSensitiveGuard = mainViewModel::setSensitiveGuard,
+                onOpenPermissionsDashboard = { navController.navigate(AriyaRoutes.PERMISSIONS_DASHBOARD) },
                 onBack = { navController.popBackStack() }
             )
         }

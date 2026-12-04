@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Ariya AI</string>
+    <string name="accessibility_service_description">ARIYA AI Advanced Mode Accessibility Helper: inspects accessible on-screen buttons and input fields only when you explicitly turn on Advanced Mode and ask ARIYA to perform an action. Includes an Emergency Stop at all times.</string>
 </resources>

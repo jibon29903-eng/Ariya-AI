@@ -5,7 +5,9 @@ import android.util.Log
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.MemoryEntity
 import com.example.model.AppLanguage
+import com.example.model.AriyaCommandIntent
 import com.example.model.AriyaModuleId
+import com.example.model.CommandIntentType
 import com.example.model.TranslationResult
 import com.example.model.VoicePersona
 import com.google.firebase.Firebase
@@ -46,8 +48,8 @@ sealed interface StreamChunkEvent {
 }
 
 /**
- * Central AI orchestrator (ARIYA Brain) routing requests across modules
- * through Firebase AI Logic with explicit thinkingConfig, streaming, and transient failover.
+ * Central AI orchestrator (ARIYA Brain V2.0) routing requests across modules,
+ * intent recognition, screen vision analysis, and chat via Firebase AI Logic.
  */
 class AriyaBrain(
     private val modelConfig: AriyaModelConfig = AriyaModelConfig()
@@ -73,6 +75,30 @@ class AriyaBrain(
             "bengaliPronunciation" to Schema.string(description = "Phonetic Bengali pronunciation guide"),
             "simpleExplanation" to Schema.string(description = "Clear simple explanation in Bengali"),
             "saudiContextNote" to Schema.string(description = "Helpful Saudi workplace or cultural usage tip in Bengali")
+        )
+    )
+
+    private val intentRouterSchema = Schema.obj(
+        properties = mapOf(
+            "intentType" to Schema.enumeration(
+                values = CommandIntentType.entries.map { it.name },
+                description = "Exact intent category for the user command"
+            ),
+            "targetName" to Schema.string(
+                description = "Target app name, settings name, contact name/number, UI button label, or source phrase"
+            ),
+            "messageBody" to Schema.string(
+                description = "Message body or text to enter if intent is PREPARE_MESSAGE or TEXT_ENTRY"
+            ),
+            "direction" to Schema.string(
+                description = "Scroll direction UP or DOWN, or translation direction"
+            ),
+            "requiresConfirmation" to Schema.boolean(
+                description = "True for sensitive actions such as MAKE_CALL, PREPARE_MESSAGE, SCREEN_CLICK, TEXT_ENTRY"
+            ),
+            "summaryBn" to Schema.string(
+                description = "Short polite Bengali confirmation or explanation of what ARIYA understood"
+            )
         )
     )
 
@@ -118,6 +144,58 @@ class AriyaBrain(
         )
     }
 
+    private val fastIntentModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = modelConfig.fallbackModelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = intentRouterSchema
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = modelConfig.fallbackThinkingLevel
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "You are ARIYA AI's Intent Router. Classify the user's Bengali, English, or Arabic command " +
+                        "into one of the 12 intents: OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
+                        "SCREEN_ANALYSIS, SCREEN_CLICK, SCREEN_SCROLL, TEXT_ENTRY, CAMERA_ACTION, " +
+                        "TRANSLATION, GENERAL_CHAT, UNKNOWN_COMMAND. " +
+                        "Examples: 'ARIYA আব্বুকে কল দাও' -> MAKE_CALL targetName='আব্বু' requiresConfirmation=true. " +
+                        "'হোয়াটসঅ্যাপ খোলো' -> OPEN_APP targetName='WhatsApp'. " +
+                        "'ওয়াইফাই সেটিংস খোলো' -> OPEN_SETTINGS targetName='wifi'. " +
+                        "'রহিমকে হোয়াটসঅ্যাপে মেসেজ লিখো আমি আসছি' -> PREPARE_MESSAGE targetName='রহিম' messageBody='আমি আসছি' requiresConfirmation=true. " +
+                        "'স্ক্রিনে কী আছে বলো' -> SCREEN_ANALYSIS. " +
+                        "'নিচে স্ক্রল করো' -> SCREEN_SCROLL direction='DOWN'. " +
+                        "'Send বাটনে ক্লিক করো' -> SCREEN_CLICK targetName='Send' requiresConfirmation=true. " +
+                        "'সার্চ বক্সে আরিয়া লিখো' -> TEXT_ENTRY messageBody='আরিয়া' requiresConfirmation=true. " +
+                        "Normal questions or conversation -> GENERAL_CHAT."
+                )
+            }
+        )
+    }
+
+    private val fallbackIntentModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = modelConfig.primaryModelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = intentRouterSchema
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = modelConfig.primaryThinkingLevel
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "Classify the user command into OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
+                        "SCREEN_ANALYSIS, SCREEN_CLICK, SCREEN_SCROLL, TEXT_ENTRY, CAMERA_ACTION, " +
+                        "TRANSLATION, GENERAL_CHAT, or UNKNOWN_COMMAND."
+                )
+            }
+        )
+    }
+
     private fun buildSystemInstruction(
         moduleId: AriyaModuleId,
         language: AppLanguage,
@@ -132,9 +210,10 @@ class AriyaBrain(
         }
         val moduleDirective = when (moduleId) {
             AriyaModuleId.CHAT_AI -> "You are ARIYA AI, a helpful personal AI assistant."
-            AriyaModuleId.VOICE_AI -> "You are ARIYA AI in Voice Assistant mode (${voicePersona?.englishName ?: "Maya"}). ${voicePersona?.stylePrompt.orEmpty()} Keep responses conversational and easy to read aloud (2-4 concise sentences unless asked for detail)."
+            AriyaModuleId.VOICE_AI -> "You are ARIYA AI in Voice Assistant mode (${voicePersona?.englishName ?: "Maya"}). ${voicePersona?.stylePrompt.orEmpty()} Keep responses conversational and concise (2-4 sentences unless asked for detail)."
             AriyaModuleId.TRANSLATION_AI -> "You are ARIYA AI's Arabic-Bengali Translator. Include original phrase, translation, Bengali pronunciation, and simple context."
-            AriyaModuleId.CAMERA_AI -> "You are ARIYA AI's Vision Assistant. Describe and explain the image clearly in ${language.englishName} (default Bengali), highlighting any text, objects, or helpful safety/practical details."
+            AriyaModuleId.CAMERA_AI -> "You are ARIYA AI's Vision Assistant. Describe and explain the image clearly in ${language.englishName} (default Bengali), translating any Arabic text found."
+            AriyaModuleId.SCREEN_INTELLIGENCE -> "You are ARIYA AI's Screen Understanding Assistant. Explain what is currently visible on the user's Android screen in simple Bengali, translate any Arabic text if present, and suggest helpful safe next steps."
             AriyaModuleId.LEARNING_TUTOR -> "You are ARIYA AI's Learning Tutor. Teach step by step with simple analogies and offer a quick practice question at the end."
             AriyaModuleId.JOB_ASSISTANT -> "You are ARIYA AI's Job & Career Assistant. Help with CVs, interview answers, and polite workplace communication."
             AriyaModuleId.EXPENSE_MANAGER -> "You are ARIYA AI's Budget Advisor. Give practical, beginner-friendly saving and budgeting tips."
@@ -206,6 +285,133 @@ class AriyaBrain(
             Log.w(TAG, "Primary model hit transient failure; falling back", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    /**
+     * Fast local deterministic pre-classifier for instant mobile control responses,
+     * falling back to Gemini Structured JSON for natural Bengali/English/Arabic phrases.
+     */
+    fun quickLocalIntentMatch(rawText: String): AriyaCommandIntent? {
+        val text = rawText.trim()
+        val lower = text.lowercase()
+        if (text.isBlank()) return null
+
+        // Scroll commands
+        if ("নিচে স্ক্রল" in text || "scroll down" in lower || "নিচে নামাও" in text) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.SCREEN_SCROLL,
+                direction = "DOWN",
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = "স্ক্রিন নিচে স্ক্রল করছি।"
+            )
+        }
+        if ("উপরে স্ক্রল" in text || "scroll up" in lower || "উপরে তোলো" in text) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.SCREEN_SCROLL,
+                direction = "UP",
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = "স্ক্রিন উপরে স্ক্রল করছি।"
+            )
+        }
+
+        // Screen analysis commands
+        if (("স্ক্রিন" in text && ("কী" in text || "দেখ" in text || "বিশ্লেষণ" in text || "অনুবাদ" in text)) ||
+            "analyze screen" in lower || "what is on my screen" in lower
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.SCREEN_ANALYSIS,
+                targetName = if ("আরবি" in text || "arabic" in lower) "ARABIC_TRANSLATE" else "EXPLAIN",
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = "স্ক্রিন বিশ্লেষণ করছি।"
+            )
+        }
+
+        // Camera AI quick launch
+        if (("ক্যামেরা" in text && ("ai" in lower || "এআই" in text || "ছবি বুঝিয়ে" in text)) ||
+            "camera ai" in lower
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.CAMERA_ACTION,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = "ক্যামেরা AI খুলছি।"
+            )
+        }
+
+        // Direct Wi-Fi / Bluetooth / Settings
+        if ("ওয়াইফাই" in text || "wifi" in lower) {
+            if ("সেটিংস" in text || "খোলো" in text || "open" in lower || "চালু" in text) {
+                return AriyaCommandIntent(
+                    intentType = CommandIntentType.OPEN_SETTINGS,
+                    targetName = "wifi",
+                    rawCommand = text,
+                    requiresConfirmation = false,
+                    summaryBn = "ওয়াই-ফাই সেটিংস খুলছি।"
+                )
+            }
+        }
+        if ("ব্লুটুথ" in text || "bluetooth" in lower) {
+            if ("সেটিংস" in text || "খোলো" in text || "open" in lower) {
+                return AriyaCommandIntent(
+                    intentType = CommandIntentType.OPEN_SETTINGS,
+                    targetName = "bluetooth",
+                    rawCommand = text,
+                    requiresConfirmation = false,
+                    summaryBn = "ব্লুটুথ সেটিংস খুলছি।"
+                )
+            }
+        }
+
+        return null
+    }
+
+    suspend fun classifyIntent(
+        commandText: String,
+        language: AppLanguage
+    ): AriyaCommandIntent {
+        quickLocalIntentMatch(commandText)?.let { return it }
+
+        val prompt = """
+            User language: ${language.englishName}
+            Command: "$commandText"
+            Classify this into the exact intent JSON.
+        """.trimIndent()
+
+        return try {
+            val jsonString = runWithFallback(
+                primary = fastIntentModel,
+                fallback = fallbackIntentModel
+            ) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+            if (jsonString.isBlank()) {
+                AriyaCommandIntent(CommandIntentType.GENERAL_CHAT, rawCommand = commandText)
+            } else {
+                val json = JSONObject(jsonString)
+                val type = CommandIntentType.fromString(json.optString("intentType", "GENERAL_CHAT"))
+                AriyaCommandIntent(
+                    intentType = type,
+                    targetName = json.optString("targetName", ""),
+                    messageBody = json.optString("messageBody", ""),
+                    direction = json.optString("direction", ""),
+                    rawCommand = commandText,
+                    requiresConfirmation = json.optBoolean("requiresConfirmation", false),
+                    summaryBn = json.optString("summaryBn", "")
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Intent classification fallback to GENERAL_CHAT", e)
+            AriyaCommandIntent(CommandIntentType.GENERAL_CHAT, rawCommand = commandText)
+        }
     }
 
     fun streamChatReply(
@@ -304,11 +510,12 @@ class AriyaBrain(
     fun explainImageStream(
         bitmap: Bitmap,
         userQuestion: String,
-        language: AppLanguage
+        language: AppLanguage,
+        moduleId: AriyaModuleId = AriyaModuleId.CAMERA_AI
     ): Flow<StreamChunkEvent> = flow {
         val scaledBitmap = scaleBitmapForVision(bitmap, maxDimension = 1024)
         val sysPrompt = buildSystemInstruction(
-            moduleId = AriyaModuleId.CAMERA_AI,
+            moduleId = moduleId,
             language = language,
             voicePersona = null,
             memories = emptyList(),
@@ -319,8 +526,8 @@ class AriyaBrain(
 
         val promptText = userQuestion.trim().ifEmpty {
             when (language) {
-                AppLanguage.BENGALI -> "এই ছবিটিতে কী আছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো লেখা থাকলে সেটিও অনুবাদসহ বুঝিয়ে বলো।"
-                AppLanguage.ENGLISH -> "Describe and explain everything helpful in this image clearly."
+                AppLanguage.BENGALI -> "এই ছবিটিতে কী আছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো আরবি বা ইংরেজি লেখা থাকলে সেটিও বাংলা অনুবাদসহ বুঝিয়ে বলো।"
+                AppLanguage.ENGLISH -> "Describe and explain everything helpful in this image clearly, translating any Arabic text."
                 AppLanguage.ARABIC -> "اشرح محتوى هذه الصورة بوضوح وبأسلوب مبسط."
             }
         }

@@ -7,6 +7,10 @@ object AriyaRoutes {
     const val HUB = "hub"
     const val SETTINGS = "settings"
 
+    const val MOBILE_CONTROL = "mobile_control"
+    const val SCREEN_INTELLIGENCE = "screen_intelligence"
+    const val PERMISSIONS_DASHBOARD = "permissions_dashboard"
+
     const val TRANSLATOR = "translator"
     const val CAMERA_AI = "camera_ai"
     const val MEMORY = "memory"

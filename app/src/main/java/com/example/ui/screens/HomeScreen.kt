@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -33,11 +34,13 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -125,7 +128,7 @@ fun HomeScreen(
                                         .background(MaterialTheme.colorScheme.secondary)
                                 )
                                 Text(
-                                    text = "ARIYA AI V1.0 • ${preferences.voicePersona.bengaliName}",
+                                    text = "ARIYA AI V2.0 • ${preferences.voicePersona.bengaliName}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
@@ -285,6 +288,28 @@ fun HomeScreen(
                             onClick = { onNavigate(AriyaRoutes.CAMERA_AI) }
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickActionTile(
+                            title = if (preferences.language == AppLanguage.BENGALI) "মোবাইল কন্ট্রোল" else "Mobile Control",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "অ্যাপ, কল ও হোয়াটসঅ্যাপ" else "Apps, Calls & WhatsApp",
+                            icon = Icons.Filled.PhoneAndroid,
+                            accent = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_mobile_control"),
+                            onClick = { onNavigate(AriyaRoutes.MOBILE_CONTROL) }
+                        )
+                        QuickActionTile(
+                            title = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন ও পারমিশন" else "Screen & Perms",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন বিশ্লেষণ ও জরুরি স্টপ" else "Screen View & Dashboard",
+                            icon = Icons.Filled.Visibility,
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_screen_intel"),
+                            onClick = { onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE) }
+                        )
+                    }
                 }
             }
 
@@ -395,6 +420,9 @@ fun HomeScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 val featuredModules = listOf(
+                    AriyaModuleId.MOBILE_CONTROL,
+                    AriyaModuleId.SCREEN_INTELLIGENCE,
+                    AriyaModuleId.PERMISSION_DASHBOARD,
                     AriyaModuleId.TRADING_GUARD,
                     AriyaModuleId.LEARNING_TUTOR,
                     AriyaModuleId.JOB_ASSISTANT,
@@ -515,6 +543,9 @@ private fun ModuleChipCard(
 fun moduleIcon(moduleId: AriyaModuleId): ImageVector = when (moduleId) {
     AriyaModuleId.CHAT_AI -> Icons.Filled.ChatBubble
     AriyaModuleId.VOICE_AI -> Icons.Filled.GraphicEq
+    AriyaModuleId.MOBILE_CONTROL -> Icons.Filled.PhoneAndroid
+    AriyaModuleId.SCREEN_INTELLIGENCE -> Icons.Filled.Visibility
+    AriyaModuleId.PERMISSION_DASHBOARD -> Icons.Filled.AdminPanelSettings
     AriyaModuleId.TRANSLATION_AI -> Icons.Filled.Translate
     AriyaModuleId.CAMERA_AI -> Icons.Filled.CameraAlt
     AriyaModuleId.MEMORY -> Icons.Filled.Memory

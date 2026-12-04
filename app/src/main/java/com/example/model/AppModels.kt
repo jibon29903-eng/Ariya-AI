@@ -84,6 +84,64 @@ enum class AppThemeMode(val id: String, val labelEn: String, val labelBn: String
     }
 }
 
+enum class ControlMode(val id: String, val labelBn: String, val labelEn: String) {
+    BASIC("basic", "বেসিক মোড (নিরাপদ লঞ্চার)", "Basic Mode (Safe Intents)"),
+    ADVANCED("advanced", "অ্যাডভান্সড মোড (স্ক্রিন ও অ্যাসিস্টিভ)", "Advanced Mode (Screen & Assistive)");
+
+    companion object {
+        fun fromId(id: String): ControlMode =
+            entries.firstOrNull { it.id == id } ?: BASIC
+    }
+}
+
+enum class CommandIntentType {
+    OPEN_APP,
+    OPEN_SETTINGS,
+    MAKE_CALL,
+    PREPARE_MESSAGE,
+    SCREEN_ANALYSIS,
+    SCREEN_CLICK,
+    SCREEN_SCROLL,
+    TEXT_ENTRY,
+    CAMERA_ACTION,
+    TRANSLATION,
+    GENERAL_CHAT,
+    UNKNOWN_COMMAND;
+
+    companion object {
+        fun fromString(raw: String): CommandIntentType =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: UNKNOWN_COMMAND
+    }
+}
+
+data class AriyaCommandIntent(
+    val intentType: CommandIntentType,
+    val targetName: String = "",
+    val messageBody: String = "",
+    val direction: String = "",
+    val rawCommand: String = "",
+    val requiresConfirmation: Boolean = false,
+    val summaryBn: String = ""
+)
+
+data class ContactCandidate(
+    val name: String,
+    val phoneNumber: String
+)
+
+data class InstalledAppEntry(
+    val label: String,
+    val packageName: String
+)
+
+data class AccessibleUiNodeInfo(
+    val label: String,
+    val viewId: String,
+    val isClickable: Boolean,
+    val isEditable: Boolean,
+    val className: String
+)
+
 enum class AriyaModuleId(
     val id: String,
     val titleEn: String,
@@ -93,9 +151,12 @@ enum class AriyaModuleId(
     val requiresSensitivePermission: String? = null
 ) {
     CHAT_AI("chat_ai", "Chat AI", "চ্যাট AI", "বাংলা, ইংরেজি ও আরবিতে স্মার্ট কথোপকথন", "Natural multi-language AI chat"),
-    VOICE_AI("voice_ai", "Voice AI", "ভয়েস AI", "ভয়েসে কথা বলুন ও শুনুন (মায়া/তিশা/আয়েশা/তানিয়া)", "Hands-free speech input & personas", "RECORD_AUDIO"),
+    VOICE_AI("voice_ai", "Voice AI", "ভয়েস AI", "ভয়েসে কথা বলুন ও কমান্ড দিন (মায়া/তিশা/আয়েশা/তানিয়া)", "Hands-free speech commands & personas", "RECORD_AUDIO"),
+    MOBILE_CONTROL("mobile_control", "Mobile Control", "মোবাইল কন্ট্রোল", "অ্যাপ, সেটিংস, কল ও হোয়াটসঅ্যাপ কমান্ড", "App launcher, Call & WhatsApp assistant"),
+    SCREEN_INTELLIGENCE("screen_intelligence", "Screen Intelligence", "স্ক্রিন ইন্টেলিজেন্স", "স্ক্রিন বিশ্লেষণ, আরবি অনুবাদ ও অনুমোদিত অ্যাকশন", "MediaProjection vision & assistive controls", "MEDIA_PROJECTION"),
     TRANSLATION_AI("translation_ai", "Translation AI", "আরবি-বাংলা অনুবাদক", "সৌদি কর্মক্ষেত্র ও দৈনন্দিন আরবি-বাংলা অনুবাদ", "Arabic ↔ Bengali + pronunciation & Saudi tips"),
     CAMERA_AI("camera_ai", "Camera AI", "ক্যামেরা AI", "ছবি তুলে বা গ্যালারি থেকে বাংলায় ব্যাখ্যা জানুন", "Capture or pick photo for Bengali explanation", "CAMERA"),
+    PERMISSION_DASHBOARD("permission_dashboard", "Permission Dashboard", "পারমিশন ড্যাশবোর্ড", "মাইক, ক্যামেরা, কল, স্ক্রিন ও অ্যাক্সেসিবিলিটি নিয়ন্ত্রণ", "Manage permissions & emergency stop"),
     MEMORY("memory", "Memory", "মেমোরি সিস্টেম", "গুরুত্বপূর্ণ তথ্য নিরাপদে সংরক্ষণ ও নিয়ন্ত্রণ", "Private long-term preferences & notes"),
     DAILY_PLANNER("daily_planner", "Daily Planner", "দৈনন্দিন ও নামাজ সূচি", "কাজ, রিমাইন্ডার তালিকা ও নামাজের সময়", "Tasks, schedule & city prayer times"),
     LEARNING_TUTOR("learning_tutor", "Learning Tutor", "লার্নিং টিউটর", "সহজ ভাষায় যেকোনো বিষয় শিখুন ও কুইজ দিন", "Step-by-step tutor & practice quizzes"),

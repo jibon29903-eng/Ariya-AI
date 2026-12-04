@@ -315,3 +315,57 @@ fun ModuleDisabledCard(
         }
     }
 }
+
+@Composable
+fun VoiceWaveformVisualizer(
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    rmsLevel: Float,
+    modifier: Modifier = Modifier
+) {
+    val active = isListening || isSpeaking
+    val transition = rememberInfiniteTransition(label = "voice_wave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (active) 900 else 2400),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val barCount = 18
+        val amplitudeBoost = when {
+            isListening -> 0.35f + rmsLevel * 0.65f
+            isSpeaking -> 0.72f
+            else -> 0.14f
+        }
+        for (i in 0 until barCount) {
+            val wave = kotlin.math.abs(kotlin.math.sin(phase + i * 0.52f))
+            val fraction = (0.18f + wave * amplitudeBoost).coerceIn(0.16f, 1f)
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .height(36.dp * fraction)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            if (i % 2 == 0) listOf(secondary, primary) else listOf(primary, secondary)
+                        )
+                    )
+            )
+        }
+    }
+}
+

@@ -1,16 +1,24 @@
 package com.example.ui.viewmodel
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
 import com.example.data.local.ChatMessageEntity
+import com.example.data.preferences.UserPreferences
 import com.example.di.AppContainer
+import com.example.domain.CommandExecutionOutcome
+import com.example.domain.PendingActionConfirmation
+import com.example.domain.SuggestedActionType
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
+import com.example.model.ControlMode
 import com.example.model.VoicePersona
+import com.example.service.AriyaScreenCaptureService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,11 +33,17 @@ sealed interface VoiceUiState {
     data object Thinking : VoiceUiState
     data class Streaming(val reply: String) : VoiceUiState
     data class Ready(val userText: String, val reply: String) : VoiceUiState
+    data class BlockedNotice(
+        val titleBn: String,
+        val messageBn: String,
+        val suggestedAction: SuggestedActionType
+    ) : VoiceUiState
     data class Error(val message: String, val lastPrompt: String) : VoiceUiState
 }
 
 class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     val speechManager = container.speechManager
+    val actionEngine = container.androidActionEngine
 
     private val _uiState = MutableStateFlow<VoiceUiState>(VoiceUiState.Idle)
     val uiState: StateFlow<VoiceUiState> = _uiState.asStateFlow()
@@ -37,12 +51,27 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     private val _autoSpeakReplies = MutableStateFlow(true)
     val autoSpeakReplies: StateFlow<Boolean> = _autoSpeakReplies.asStateFlow()
 
+    private val _voiceCommandModeEnabled = MutableStateFlow(true)
+    val voiceCommandModeEnabled: StateFlow<Boolean> = _voiceCommandModeEnabled.asStateFlow()
+
+    private val _pendingConfirmation = MutableStateFlow<PendingActionConfirmation?>(null)
+    val pendingConfirmation: StateFlow<PendingActionConfirmation?> = _pendingConfirmation.asStateFlow()
+
+    private val _pendingRoute = MutableStateFlow<String?>(null)
+    val pendingRoute: StateFlow<String?> = _pendingRoute.asStateFlow()
+
     private val _voiceHistory = MutableStateFlow<List<ChatMessageEntity>>(emptyList())
     val voiceHistory: StateFlow<List<ChatMessageEntity>> = _voiceHistory.asStateFlow()
+
+    private var activeVoiceJob: Job? = null
 
     fun setAutoSpeak(enabled: Boolean) {
         _autoSpeakReplies.value = enabled
         if (!enabled) speechManager.stopSpeaking()
+    }
+
+    fun setVoiceCommandMode(enabled: Boolean) {
+        _voiceCommandModeEnabled.value = enabled
     }
 
     fun selectPersona(persona: VoicePersona) {
@@ -51,50 +80,85 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun updateVoiceTuning(speed: Float, pitch: Float) {
+        viewModelScope.launch {
+            container.preferencesRepository.setVoiceTuning(speed, pitch)
+        }
+    }
+
+    fun consumePendingRoute() {
+        _pendingRoute.value = null
+    }
+
+    fun interruptResponse() {
+        activeVoiceJob?.cancel()
+        activeVoiceJob = null
+        speechManager.interruptAll()
+        if (_uiState.value is VoiceUiState.Thinking || _uiState.value is VoiceUiState.Streaming) {
+            _uiState.value = VoiceUiState.Idle
+        }
+    }
+
     fun submitVoiceQuery(queryText: String) {
         val prompt = queryText.trim()
         if (prompt.isEmpty()) return
 
+        activeVoiceJob?.cancel()
         speechManager.stopSpeaking()
-        viewModelScope.launch {
+
+        activeVoiceJob = viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()
+            if (!prefs.micFeatureEnabled) {
+                _uiState.value = VoiceUiState.BlockedNotice(
+                    titleBn = "ভয়েস ফিচার বন্ধ আছে",
+                    messageBn = "পারমিশন ড্যাশবোর্ডে মাইক্রোফোন ফিচারটি বন্ধ করা আছে। চালু করে আবার চেষ্টা করুন।",
+                    suggestedAction = SuggestedActionType.OPEN_PERMISSION_DASHBOARD
+                )
+                return@launch
+            }
+
             _uiState.value = VoiceUiState.Thinking
             try {
-                val memories = if (prefs.memoryEnabled) {
-                    container.memoryRepository.getMemoriesOnce()
-                } else {
-                    emptyList()
-                }
-                var fullReply = ""
-                container.ariyaBrain.streamChatReply(
-                    userMessage = prompt,
-                    historyMessages = _voiceHistory.value,
-                    moduleId = AriyaModuleId.VOICE_AI,
-                    language = prefs.language,
-                    voicePersona = prefs.voicePersona,
-                    memories = memories,
-                    userName = prefs.userName
-                ).collect { event ->
-                    when (event) {
-                        is StreamChunkEvent.Delta -> {
-                            _uiState.value = VoiceUiState.Streaming(event.accumulatedText)
+                if (_voiceCommandModeEnabled.value) {
+                    when (val outcome = container.commandCoordinator.processCommand(prompt, prefs)) {
+                        is CommandExecutionOutcome.Executed -> {
+                            _uiState.value = VoiceUiState.Ready(prompt, outcome.messageBn)
+                            speakIfEnabled(outcome.messageBn, prefs)
+                            if (outcome.routeToNavigate != null) {
+                                _pendingRoute.value = outcome.routeToNavigate
+                            }
+                            return@launch
                         }
-                        is StreamChunkEvent.Completed -> {
-                            fullReply = event.fullText
+                        is CommandExecutionOutcome.NeedsConfirmation -> {
+                            _pendingConfirmation.value = outcome.confirmation
+                            val notice = confirmationVoicePrompt(outcome.confirmation)
+                            _uiState.value = VoiceUiState.Ready(prompt, notice)
+                            speakIfEnabled(notice, prefs)
+                            return@launch
+                        }
+                        is CommandExecutionOutcome.BlockedByModeOrPermission -> {
+                            _uiState.value = VoiceUiState.BlockedNotice(
+                                titleBn = outcome.titleBn,
+                                messageBn = outcome.messageBn,
+                                suggestedAction = outcome.suggestedAction
+                            )
+                            speakIfEnabled(outcome.messageBn, prefs)
+                            return@launch
+                        }
+                        is CommandExecutionOutcome.ScreenVisionReady -> {
+                            val bitmap = AriyaScreenCaptureService.latestScreenshot.value
+                            if (bitmap != null) {
+                                streamVisionReply(prompt, bitmap, outcome.prompt, prefs)
+                                return@launch
+                            }
+                        }
+                        is CommandExecutionOutcome.ChatRequired -> {
+                            // Continue to streaming voice chat below
                         }
                     }
                 }
-                if (fullReply.isNotBlank()) {
-                    _voiceHistory.value = _voiceHistory.value +
-                        ChatMessageEntity(sessionId = 0, role = "user", text = prompt, moduleTag = "voice_ai") +
-                        ChatMessageEntity(sessionId = 0, role = "model", text = fullReply, moduleTag = "voice_ai")
-                    _uiState.value = VoiceUiState.Ready(prompt, fullReply)
-                    if (_autoSpeakReplies.value) {
-                        speechManager.speak(fullReply, prefs.language, prefs.voicePersona)
-                    }
-                } else {
-                    _uiState.value = VoiceUiState.Error("Empty response from AI.", prompt)
-                }
+
+                streamConversationalReply(prompt, prefs)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Voice AI timed out", e)
                 _uiState.value = VoiceUiState.Error(
@@ -117,15 +181,190 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun speakText(text: String) {
-        viewModelScope.launch {
-            val prefs = container.preferencesRepository.preferences.first()
-            speechManager.speak(text, prefs.language, prefs.voicePersona)
+    private suspend fun streamConversationalReply(prompt: String, prefs: UserPreferences) {
+        val memories = if (prefs.memoryEnabled) {
+            container.memoryRepository.getMemoriesOnce()
+        } else {
+            emptyList()
+        }
+        var fullReply = ""
+        var spokenUpTo = 0
+        var firstChunkSpoken = false
+
+        container.ariyaBrain.streamChatReply(
+            userMessage = prompt,
+            historyMessages = _voiceHistory.value,
+            moduleId = AriyaModuleId.VOICE_AI,
+            language = prefs.language,
+            voicePersona = prefs.voicePersona,
+            memories = memories,
+            userName = prefs.userName
+        ).collect { event ->
+            when (event) {
+                is StreamChunkEvent.Delta -> {
+                    _uiState.value = VoiceUiState.Streaming(event.accumulatedText)
+                    if (_autoSpeakReplies.value) {
+                        val (newSpokenUpTo, flushedFirst) = enqueueCompletedSentenceIfReady(
+                            accumulated = event.accumulatedText,
+                            spokenUpTo = spokenUpTo,
+                            alreadyStarted = firstChunkSpoken,
+                            prefs = prefs
+                        )
+                        spokenUpTo = newSpokenUpTo
+                        if (flushedFirst) firstChunkSpoken = true
+                    }
+                }
+                is StreamChunkEvent.Completed -> {
+                    fullReply = event.fullText
+                }
+            }
+        }
+
+        if (fullReply.isNotBlank()) {
+            _voiceHistory.value = _voiceHistory.value +
+                ChatMessageEntity(sessionId = 0, role = "user", text = prompt, moduleTag = "voice_ai") +
+                ChatMessageEntity(sessionId = 0, role = "model", text = fullReply, moduleTag = "voice_ai")
+            _uiState.value = VoiceUiState.Ready(prompt, fullReply)
+            if (_autoSpeakReplies.value && spokenUpTo < fullReply.length) {
+                val remaining = fullReply.substring(spokenUpTo).trim()
+                if (remaining.isNotEmpty()) {
+                    speechManager.speakStreamingChunk(
+                        sentence = remaining,
+                        language = prefs.language,
+                        persona = prefs.voicePersona,
+                        speedMultiplier = prefs.voiceSpeedMultiplier,
+                        pitchMultiplier = prefs.voicePitchMultiplier,
+                        flushFirst = !firstChunkSpoken
+                    )
+                }
+            }
+        } else {
+            _uiState.value = VoiceUiState.Error("Empty response from AI.", prompt)
         }
     }
 
+    private suspend fun streamVisionReply(
+        userPrompt: String,
+        bitmap: android.graphics.Bitmap,
+        visionPrompt: String,
+        prefs: UserPreferences
+    ) {
+        var fullReply = ""
+        container.ariyaBrain.explainImageStream(
+            bitmap = bitmap,
+            userQuestion = visionPrompt,
+            language = prefs.language,
+            moduleId = AriyaModuleId.SCREEN_INTELLIGENCE
+        ).collect { event ->
+            when (event) {
+                is StreamChunkEvent.Delta -> _uiState.value = VoiceUiState.Streaming(event.accumulatedText)
+                is StreamChunkEvent.Completed -> fullReply = event.fullText
+            }
+        }
+        if (fullReply.isNotBlank()) {
+            _uiState.value = VoiceUiState.Ready(userPrompt, fullReply)
+            speakIfEnabled(fullReply, prefs)
+        }
+    }
+
+    private fun enqueueCompletedSentenceIfReady(
+        accumulated: String,
+        spokenUpTo: Int,
+        alreadyStarted: Boolean,
+        prefs: UserPreferences
+    ): Pair<Int, Boolean> {
+        if (accumulated.length - spokenUpTo < 20) return spokenUpTo to false
+        val slice = accumulated.substring(spokenUpTo)
+        val endIdx = slice.indexOfLast { it == '।' || it == '.' || it == '!' || it == '?' || it == '\n' }
+        if (endIdx < 12) return spokenUpTo to false
+        val sentence = slice.substring(0, endIdx + 1).trim()
+        if (sentence.isEmpty()) return spokenUpTo to false
+        speechManager.speakStreamingChunk(
+            sentence = sentence,
+            language = prefs.language,
+            persona = prefs.voicePersona,
+            speedMultiplier = prefs.voiceSpeedMultiplier,
+            pitchMultiplier = prefs.voicePitchMultiplier,
+            flushFirst = !alreadyStarted
+        )
+        return (spokenUpTo + endIdx + 1) to true
+    }
+
+    fun confirmPendingAction(useDirectCall: Boolean = true) {
+        val pending = _pendingConfirmation.value ?: return
+        _pendingConfirmation.value = null
+        val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall)
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            _uiState.value = VoiceUiState.Ready("নিশ্চিতকৃত কমান্ড", msg)
+            speakIfEnabled(msg, prefs)
+        }
+    }
+
+    fun updateCallConfirmationFromPickedContact(contactUri: Uri) {
+        val picked = actionEngine.readPickedContact(contactUri) ?: return
+        val current = _pendingConfirmation.value
+        _pendingConfirmation.value = when (current) {
+            is PendingActionConfirmation.CallConfirmation -> current.copy(
+                candidate = picked,
+                summaryBn = "${picked.name} (${picked.phoneNumber})-কে কল করতে চান?"
+            )
+            is PendingActionConfirmation.WhatsAppConfirmation -> current.copy(
+                candidate = picked
+            )
+            else -> current
+        }
+    }
+
+    fun dismissPendingConfirmation() {
+        _pendingConfirmation.value = null
+    }
+
+    fun switchToAdvancedMode() {
+        viewModelScope.launch {
+            container.preferencesRepository.setControlMode(ControlMode.ADVANCED)
+            _uiState.value = VoiceUiState.Ready(
+                "মোড আপগ্রেড",
+                "অ্যাডভান্সড মোড চালু করা হয়েছে। এখন স্ক্রিন বিশ্লেষণ ও অনুমোদিত অ্যাকশন ব্যবহার করতে পারবেন।"
+            )
+        }
+    }
+
+    fun speakText(text: String) {
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            speechManager.speak(
+                text = text,
+                language = prefs.language,
+                persona = prefs.voicePersona,
+                speedMultiplier = prefs.voiceSpeedMultiplier,
+                pitchMultiplier = prefs.voicePitchMultiplier
+            )
+        }
+    }
+
+    private fun speakIfEnabled(text: String, prefs: UserPreferences) {
+        if (_autoSpeakReplies.value) {
+            speechManager.speak(
+                text = text,
+                language = prefs.language,
+                persona = prefs.voicePersona,
+                speedMultiplier = prefs.voiceSpeedMultiplier,
+                pitchMultiplier = prefs.voicePitchMultiplier
+            )
+        }
+    }
+
+    private fun confirmationVoicePrompt(confirmation: PendingActionConfirmation): String = when (confirmation) {
+        is PendingActionConfirmation.CallConfirmation -> confirmation.summaryBn
+        is PendingActionConfirmation.WhatsAppConfirmation ->
+            "${confirmation.targetQuery.ifBlank { "নির্বাচিত প্রাপক" }}-এর জন্য হোয়াটসঅ্যাপ মেসেজ প্রস্তুত করেছি। পাঠানোর আগে নিশ্চিত করুন।"
+        is PendingActionConfirmation.AccessibilityClickConfirmation -> confirmation.explanationBn
+        is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> confirmation.explanationBn
+    }
+
     fun clearVoiceConversation() {
-        speechManager.stopSpeaking()
+        interruptResponse()
         _voiceHistory.value = emptyList()
         _uiState.value = VoiceUiState.Idle
     }

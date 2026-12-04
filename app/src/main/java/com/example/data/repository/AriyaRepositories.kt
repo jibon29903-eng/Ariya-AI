@@ -203,6 +203,25 @@ class PluginRepository(private val pluginDao: PluginDao) {
             capabilitySummaryEn = "Speech recognition & spoken responses"
         ),
         AriyaPluginSpec(
+            moduleId = AriyaModuleId.MOBILE_CONTROL,
+            declaredPermissions = listOf("READ_CONTACTS", "CALL_PHONE", "QUERY_ALL_PACKAGES"),
+            capabilitySummaryBn = "অ্যাপ খোলা, সিস্টেম সেটিংস, কল ও হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট",
+            capabilitySummaryEn = "App launcher, system settings, call & WhatsApp assistant"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.SCREEN_INTELLIGENCE,
+            declaredPermissions = listOf("MEDIA_PROJECTION", "BIND_ACCESSIBILITY_SERVICE", "INTERNET"),
+            capabilitySummaryBn = "অনুমোদিত স্ক্রিন বিশ্লেষণ, আরবি অনুবাদ ও অ্যাসিস্টিভ অ্যাকশন",
+            capabilitySummaryEn = "User-approved screen analysis & assistive accessibility controls"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.PERMISSION_DASHBOARD,
+            declaredPermissions = listOf("LOCAL_STORAGE"),
+            capabilitySummaryBn = "সকল পারমিশন নিয়ন্ত্রণ ও জরুরি স্টপ প্যানেল",
+            capabilitySummaryEn = "Permissions audit, feature toggles & emergency stop",
+            isCoreAlwaysOn = true
+        ),
+        AriyaPluginSpec(
             moduleId = AriyaModuleId.TRANSLATION_AI,
             declaredPermissions = listOf("INTERNET"),
             capabilitySummaryBn = "আরবি ↔ বাংলা অনুবাদ ও সৌদি কর্মক্ষেত্র সহায়তা",

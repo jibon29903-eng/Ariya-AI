@@ -58,6 +58,7 @@ fun SecurityScreen(
     preferences: UserPreferences,
     viewModel: SecurityPluginViewModel,
     onToggleSensitiveGuard: (Boolean) -> Unit,
+    onOpenPermissionsDashboard: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -161,6 +162,16 @@ fun SecurityScreen(
                         granted = hasCameraPermission,
                         reason = "শুধুমাত্র ক্যামেরা AI-তে ছবি তোলার সময় ব্যবহৃত হয়; গ্যালারি থেকে ছবি নিতে কোনো অনুমতি লাগে না।"
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onOpenPermissionsDashboard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("security_open_perm_dashboard")
+                    ) {
+                        Text("সব ৭টি পারমিশন ড্যাশবোর্ড ও ইমার্জেন্সি স্টপ খুলুন")
+                    }
                 }
             }
 

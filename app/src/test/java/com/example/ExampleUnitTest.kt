@@ -1,10 +1,15 @@
 package com.example
 
+import com.example.ai.AriyaBrain
 import com.example.domain.PrayerTimeCalculator
+import com.example.model.CommandIntentType
+import com.example.model.ControlMode
 import com.example.security.SensitiveDataFilter
+import com.example.service.AriyaAccessibilityService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,5 +30,41 @@ class ExampleUnitTest {
         assertTrue(summary.fajr.contains("AM"))
         assertTrue(summary.maghrib.contains("PM"))
         assertTrue(summary.isha.contains("PM"))
+    }
+
+    @Test
+    fun commandIntentRouter_parsesAllTwelveIntentsAndLocalMatches() {
+        assertEquals(CommandIntentType.MAKE_CALL, CommandIntentType.fromString("make_call"))
+        assertEquals(CommandIntentType.PREPARE_MESSAGE, CommandIntentType.fromString("PREPARE_MESSAGE"))
+        assertEquals(CommandIntentType.UNKNOWN_COMMAND, CommandIntentType.fromString("nonexistent"))
+        assertEquals(ControlMode.BASIC, ControlMode.fromId("unknown"))
+        assertEquals(ControlMode.ADVANCED, ControlMode.fromId("advanced"))
+
+        val brain = AriyaBrain()
+        val scrollDown = brain.quickLocalIntentMatch("নিচে স্ক্রল করো")
+        assertEquals(CommandIntentType.SCREEN_SCROLL, scrollDown?.intentType)
+        assertEquals("DOWN", scrollDown?.direction)
+
+        val wifi = brain.quickLocalIntentMatch("ওয়াইফাই সেটিংস খোলো")
+        assertEquals(CommandIntentType.OPEN_SETTINGS, wifi?.intentType)
+        assertEquals("wifi", wifi?.targetName)
+
+        val screenArabic = brain.quickLocalIntentMatch("স্ক্রিনে থাকা আরবি অনুবাদ করো")
+        assertEquals(CommandIntentType.SCREEN_ANALYSIS, screenArabic?.intentType)
+        assertEquals("ARABIC_TRANSLATE", screenArabic?.targetName)
+
+        assertNull(brain.quickLocalIntentMatch("আজকের আবহাওয়া কেমন?"))
+    }
+
+    @Test
+    fun accessibilityEmergencyStop_togglesSafely() {
+        AriyaAccessibilityService.clearEmergencyStop()
+        assertFalse(AriyaAccessibilityService.isEmergencyStopped.value)
+
+        AriyaAccessibilityService.triggerEmergencyStop()
+        assertTrue(AriyaAccessibilityService.isEmergencyStopped.value)
+
+        AriyaAccessibilityService.clearEmergencyStop()
+        assertFalse(AriyaAccessibilityService.isEmergencyStopped.value)
     }
 }

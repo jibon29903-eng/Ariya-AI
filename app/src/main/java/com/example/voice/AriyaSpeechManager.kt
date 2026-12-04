@@ -18,6 +18,13 @@ import java.util.Locale
 
 private const val TAG = "AriyaSpeechManager"
 
+/**
+ * Low-latency Voice Pipeline Manager:
+ * - Reuses initialized SpeechRecognizer & TextToSpeech instances
+ * - Exposes live RMS microphone audio level for animated waveforms
+ * - Supports streaming sentence-by-sentence TTS queue & instant interrupt
+ * - Supports user-configured speed & pitch multipliers
+ */
 class AriyaSpeechManager(private val context: Context) {
 
     private val _isListening = MutableStateFlow(false)
@@ -26,6 +33,9 @@ class AriyaSpeechManager(private val context: Context) {
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
+    private val _rmsLevel = MutableStateFlow(0f)
+    val rmsLevel: StateFlow<Float> = _rmsLevel.asStateFlow()
+
     private val _partialTranscript = MutableStateFlow("")
     val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
 
@@ -33,8 +43,10 @@ class AriyaSpeechManager(private val context: Context) {
     val speechError: StateFlow<String?> = _speechError.asStateFlow()
 
     private var speechRecognizer: SpeechRecognizer? = null
+    private var recognizerLanguage: AppLanguage? = null
     private var tts: TextToSpeech? = null
     private var isTtsReady = false
+    private var currentActiveCallback: ((String) -> Unit)? = null
 
     init {
         initTts()
@@ -69,12 +81,70 @@ class AriyaSpeechManager(private val context: Context) {
     fun isRecognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context)
 
+    private fun ensureRecognizer(): SpeechRecognizer {
+        val existing = speechRecognizer
+        if (existing != null) return existing
+        val created = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+        created.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                _isListening.value = true
+            }
+
+            override fun onBeginningOfSpeech() {}
+
+            override fun onRmsChanged(rmsdB: Float) {
+                val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.05f, 1f)
+                _rmsLevel.value = normalized
+            }
+
+            override fun onBufferReceived(buffer: ByteArray?) {}
+
+            override fun onEndOfSpeech() {
+                _isListening.value = false
+                _rmsLevel.value = 0f
+            }
+
+            override fun onError(error: Int) {
+                _isListening.value = false
+                _rmsLevel.value = 0f
+                val lang = recognizerLanguage ?: AppLanguage.BENGALI
+                _speechError.value = mapSpeechError(error, lang)
+            }
+
+            override fun onResults(results: Bundle?) {
+                _isListening.value = false
+                _rmsLevel.value = 0f
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull()?.trim().orEmpty()
+                if (text.isNotEmpty()) {
+                    _partialTranscript.value = text
+                    currentActiveCallback?.invoke(text)
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull()?.trim().orEmpty()
+                if (text.isNotEmpty()) {
+                    _partialTranscript.value = text
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        speechRecognizer = created
+        return created
+    }
+
     fun startListening(
         language: AppLanguage,
         onFinalResult: (String) -> Unit
     ) {
+        stopSpeaking()
         _speechError.value = null
         _partialTranscript.value = ""
+        recognizerLanguage = language
+        currentActiveCallback = onFinalResult
 
         if (!isRecognitionAvailable()) {
             _speechError.value = when (language) {
@@ -86,47 +156,8 @@ class AriyaSpeechManager(private val context: Context) {
         }
 
         try {
-            speechRecognizer?.destroy()
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
-            speechRecognizer = recognizer
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    _isListening.value = true
-                }
-
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {
-                    _isListening.value = false
-                }
-
-                override fun onError(error: Int) {
-                    _isListening.value = false
-                    _speechError.value = mapSpeechError(error, language)
-                }
-
-                override fun onResults(results: Bundle?) {
-                    _isListening.value = false
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = matches?.firstOrNull()?.trim().orEmpty()
-                    if (text.isNotEmpty()) {
-                        _partialTranscript.value = text
-                        onFinalResult(text)
-                    }
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = matches?.firstOrNull()?.trim().orEmpty()
-                    if (text.isNotEmpty()) {
-                        _partialTranscript.value = text
-                    }
-                }
-
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-
+            val recognizer = ensureRecognizer()
+            runCatching { recognizer.cancel() }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.bcp47Tag)
@@ -136,6 +167,7 @@ class AriyaSpeechManager(private val context: Context) {
             recognizer.startListening(intent)
         } catch (e: Exception) {
             _isListening.value = false
+            _rmsLevel.value = 0f
             _speechError.value = e.localizedMessage ?: "Failed to start microphone recognition."
         }
     }
@@ -146,12 +178,38 @@ class AriyaSpeechManager(private val context: Context) {
         } catch (_: Exception) {
         }
         _isListening.value = false
+        _rmsLevel.value = 0f
     }
 
     fun speak(
         text: String,
         language: AppLanguage,
-        persona: VoicePersona
+        persona: VoicePersona,
+        speedMultiplier: Float = 1.0f,
+        pitchMultiplier: Float = 1.0f
+    ) {
+        speakInternal(text, language, persona, speedMultiplier, pitchMultiplier, TextToSpeech.QUEUE_FLUSH)
+    }
+
+    fun speakStreamingChunk(
+        sentence: String,
+        language: AppLanguage,
+        persona: VoicePersona,
+        speedMultiplier: Float = 1.0f,
+        pitchMultiplier: Float = 1.0f,
+        flushFirst: Boolean = false
+    ) {
+        val queueMode = if (flushFirst) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        speakInternal(sentence, language, persona, speedMultiplier, pitchMultiplier, queueMode)
+    }
+
+    private fun speakInternal(
+        text: String,
+        language: AppLanguage,
+        persona: VoicePersona,
+        speedMultiplier: Float,
+        pitchMultiplier: Float,
+        queueMode: Int
     ) {
         val engine = tts ?: return
         if (!isTtsReady || text.isBlank()) return
@@ -161,15 +219,21 @@ class AriyaSpeechManager(private val context: Context) {
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             engine.setLanguage(Locale.ENGLISH)
         }
-        engine.setPitch(persona.pitch)
-        engine.setSpeechRate(persona.speechRate)
-        val cleanText = text.replace("**", "").replace("#", "").take(3800)
-        engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "ariya_${System.currentTimeMillis()}")
+        engine.setPitch((persona.pitch * pitchMultiplier).coerceIn(0.6f, 1.6f))
+        engine.setSpeechRate((persona.speechRate * speedMultiplier).coerceIn(0.6f, 1.7f))
+        val cleanText = text.replace("**", "").replace("#", "").replace("`", "").take(3800)
+        engine.speak(cleanText, queueMode, null, "ariya_${System.nanoTime()}")
     }
 
     fun stopSpeaking() {
-        tts?.stop()
+        runCatching { tts?.stop() }
         _isSpeaking.value = false
+    }
+
+    fun interruptAll() {
+        stopListening()
+        stopSpeaking()
+        currentActiveCallback = null
     }
 
     fun clearError() {

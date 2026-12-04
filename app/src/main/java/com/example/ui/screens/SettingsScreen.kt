@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
@@ -26,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,11 +46,13 @@ import com.example.domain.LocalizedStrings
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.ControlMode
 import com.example.model.VoicePersona
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.navigation.AriyaRoutes
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -56,6 +60,8 @@ fun SettingsScreen(
     onSetUserName: (String) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSetVoicePersona: (VoicePersona) -> Unit,
+    onSetVoiceTuning: (Float, Float) -> Unit,
+    onSetControlMode: (ControlMode) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetMemoryEnabled: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
@@ -177,7 +183,47 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "ভয়েস স্পিড: ${String.format(Locale.US, "%.2fx", preferences.voiceSpeedMultiplier)} • পিচ: ${String.format(Locale.US, "%.2fx", preferences.voicePitchMultiplier)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Slider(
+                            value = preferences.voiceSpeedMultiplier,
+                            onValueChange = { onSetVoiceTuning(it, preferences.voicePitchMultiplier) },
+                            valueRange = 0.7f..1.4f
+                        )
+                        Slider(
+                            value = preferences.voicePitchMultiplier,
+                            onValueChange = { onSetVoiceTuning(preferences.voiceSpeedMultiplier, it) },
+                            valueRange = 0.75f..1.35f
+                        )
                     }
+                }
+            }
+
+            // Dual Mobile Control Mode Settings
+            item {
+                FuturisticCard(accentBorder = true) {
+                    Text("মোবাইল কন্ট্রোল মোড (Control Mode)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = mode == preferences.controlMode,
+                                onClick = { onSetControlMode(mode) },
+                                label = { Text(if (mode == ControlMode.BASIC) "Basic Mode" else "Advanced Mode") },
+                                modifier = Modifier.testTag("settings_control_mode_${mode.id}")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = preferences.controlMode.labelBn,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -243,6 +289,17 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("প্রাইভেসি")
                         }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate(AriyaRoutes.PERMISSIONS_DASHBOARD) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_permissions_dashboard")
+                    ) {
+                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("পারমিশন ড্যাশবোর্ড ও ইমার্জেন্সি স্টপ")
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(

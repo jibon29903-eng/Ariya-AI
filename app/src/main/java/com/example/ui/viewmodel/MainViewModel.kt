@@ -10,12 +10,14 @@ import com.example.domain.PrayerTimeCalculator
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.AriyaModuleId
+import com.example.model.ControlMode
 import com.example.model.PrayerTimesSummary
 import com.example.model.VoicePersona
+import com.example.service.AriyaAccessibilityService
+import com.example.service.AriyaScreenCaptureService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -85,6 +87,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.preferencesRepository.setThemeMode(themeMode) }
     }
 
+    fun setControlMode(mode: ControlMode) {
+        viewModelScope.launch { container.preferencesRepository.setControlMode(mode) }
+    }
+
+    fun setVoiceTuning(speed: Float, pitch: Float) {
+        viewModelScope.launch { container.preferencesRepository.setVoiceTuning(speed, pitch) }
+    }
+
     fun setUserName(name: String) {
         viewModelScope.launch { container.preferencesRepository.setUserName(name) }
     }
@@ -103,6 +113,20 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setPrayerCity(cityId: String) {
         viewModelScope.launch { container.preferencesRepository.setPrayerCityId(cityId) }
+    }
+
+    fun setFeatureToggle(featureKey: String, enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setFeatureToggle(featureKey, enabled) }
+    }
+
+    fun emergencyStopAll() {
+        AriyaScreenCaptureService.stopSharing(container.appContext)
+        AriyaAccessibilityService.triggerEmergencyStop()
+        container.speechManager.interruptAll()
+        viewModelScope.launch {
+            container.preferencesRepository.setFeatureToggle("accessibility", false)
+            container.preferencesRepository.setControlMode(ControlMode.BASIC)
+        }
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

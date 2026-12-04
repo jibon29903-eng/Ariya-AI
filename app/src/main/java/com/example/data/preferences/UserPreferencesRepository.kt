@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.ControlMode
 import com.example.model.VoicePersona
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -22,6 +24,9 @@ data class UserPreferences(
     val language: AppLanguage = AppLanguage.BENGALI,
     val voicePersona: VoicePersona = VoicePersona.MAYA,
     val themeMode: AppThemeMode = AppThemeMode.FUTURISTIC_NAVY,
+    val controlMode: ControlMode = ControlMode.BASIC,
+    val voiceSpeedMultiplier: Float = 1.0f,
+    val voicePitchMultiplier: Float = 1.0f,
     val memoryEnabled: Boolean = true,
     val sensitiveDataGuardEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
@@ -29,7 +34,13 @@ data class UserPreferences(
     val tradingDailyLossLimit: Double = 50.0,
     val tradingStrictMode: Boolean = true,
     val tradingOtcEnabled: Boolean = false,
-    val tradingMaxEntriesPerDay: Int = 5
+    val tradingMaxEntriesPerDay: Int = 5,
+    val micFeatureEnabled: Boolean = true,
+    val cameraFeatureEnabled: Boolean = true,
+    val contactsFeatureEnabled: Boolean = true,
+    val phoneFeatureEnabled: Boolean = true,
+    val screenShareFeatureEnabled: Boolean = true,
+    val accessibilityFeatureEnabled: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -38,6 +49,9 @@ class UserPreferencesRepository(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language_code")
         val VOICE_PERSONA = stringPreferencesKey("voice_persona_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val CONTROL_MODE = stringPreferencesKey("control_mode")
+        val VOICE_SPEED = floatPreferencesKey("voice_speed_multiplier")
+        val VOICE_PITCH = floatPreferencesKey("voice_pitch_multiplier")
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
         val SENSITIVE_GUARD = booleanPreferencesKey("sensitive_guard_enabled")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
@@ -46,6 +60,12 @@ class UserPreferencesRepository(private val context: Context) {
         val TRADING_STRICT_MODE = booleanPreferencesKey("trading_strict_mode")
         val TRADING_OTC_ENABLED = booleanPreferencesKey("trading_otc_enabled")
         val TRADING_MAX_ENTRIES = intPreferencesKey("trading_max_entries_per_day")
+        val MIC_FEATURE = booleanPreferencesKey("feature_mic_enabled")
+        val CAMERA_FEATURE = booleanPreferencesKey("feature_camera_enabled")
+        val CONTACTS_FEATURE = booleanPreferencesKey("feature_contacts_enabled")
+        val PHONE_FEATURE = booleanPreferencesKey("feature_phone_enabled")
+        val SCREEN_SHARE_FEATURE = booleanPreferencesKey("feature_screen_share_enabled")
+        val ACCESSIBILITY_FEATURE = booleanPreferencesKey("feature_accessibility_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.ariyaDataStore.data.map { prefs ->
@@ -54,6 +74,9 @@ class UserPreferencesRepository(private val context: Context) {
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: AppLanguage.BENGALI.code),
             voicePersona = VoicePersona.fromId(prefs[Keys.VOICE_PERSONA] ?: VoicePersona.MAYA.id),
             themeMode = AppThemeMode.fromId(prefs[Keys.THEME_MODE] ?: AppThemeMode.FUTURISTIC_NAVY.id),
+            controlMode = ControlMode.fromId(prefs[Keys.CONTROL_MODE] ?: ControlMode.BASIC.id),
+            voiceSpeedMultiplier = (prefs[Keys.VOICE_SPEED] ?: 1.0f).coerceIn(0.6f, 1.5f),
+            voicePitchMultiplier = (prefs[Keys.VOICE_PITCH] ?: 1.0f).coerceIn(0.7f, 1.4f),
             memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
             sensitiveDataGuardEnabled = prefs[Keys.SENSITIVE_GUARD] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
@@ -61,7 +84,13 @@ class UserPreferencesRepository(private val context: Context) {
             tradingDailyLossLimit = prefs[Keys.TRADING_LOSS_LIMIT] ?: 50.0,
             tradingStrictMode = prefs[Keys.TRADING_STRICT_MODE] ?: true,
             tradingOtcEnabled = prefs[Keys.TRADING_OTC_ENABLED] ?: false,
-            tradingMaxEntriesPerDay = (prefs[Keys.TRADING_MAX_ENTRIES] ?: 5).coerceIn(1, 5)
+            tradingMaxEntriesPerDay = (prefs[Keys.TRADING_MAX_ENTRIES] ?: 5).coerceIn(1, 5),
+            micFeatureEnabled = prefs[Keys.MIC_FEATURE] ?: true,
+            cameraFeatureEnabled = prefs[Keys.CAMERA_FEATURE] ?: true,
+            contactsFeatureEnabled = prefs[Keys.CONTACTS_FEATURE] ?: true,
+            phoneFeatureEnabled = prefs[Keys.PHONE_FEATURE] ?: true,
+            screenShareFeatureEnabled = prefs[Keys.SCREEN_SHARE_FEATURE] ?: true,
+            accessibilityFeatureEnabled = prefs[Keys.ACCESSIBILITY_FEATURE] ?: false
         )
     }
 
@@ -81,6 +110,17 @@ class UserPreferencesRepository(private val context: Context) {
         context.ariyaDataStore.edit { it[Keys.THEME_MODE] = themeMode.id }
     }
 
+    suspend fun setControlMode(mode: ControlMode) {
+        context.ariyaDataStore.edit { it[Keys.CONTROL_MODE] = mode.id }
+    }
+
+    suspend fun setVoiceTuning(speed: Float, pitch: Float) {
+        context.ariyaDataStore.edit {
+            it[Keys.VOICE_SPEED] = speed.coerceIn(0.6f, 1.5f)
+            it[Keys.VOICE_PITCH] = pitch.coerceIn(0.7f, 1.4f)
+        }
+    }
+
     suspend fun setMemoryEnabled(enabled: Boolean) {
         context.ariyaDataStore.edit { it[Keys.MEMORY_ENABLED] = enabled }
     }
@@ -95,6 +135,19 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setPrayerCityId(cityId: String) {
         context.ariyaDataStore.edit { it[Keys.PRAYER_CITY_ID] = cityId }
+    }
+
+    suspend fun setFeatureToggle(featureKey: String, enabled: Boolean) {
+        context.ariyaDataStore.edit { prefs ->
+            when (featureKey) {
+                "mic" -> prefs[Keys.MIC_FEATURE] = enabled
+                "camera" -> prefs[Keys.CAMERA_FEATURE] = enabled
+                "contacts" -> prefs[Keys.CONTACTS_FEATURE] = enabled
+                "phone" -> prefs[Keys.PHONE_FEATURE] = enabled
+                "screen_share" -> prefs[Keys.SCREEN_SHARE_FEATURE] = enabled
+                "accessibility" -> prefs[Keys.ACCESSIBILITY_FEATURE] = enabled
+            }
+        }
     }
 
     suspend fun updateTradingSettings(
