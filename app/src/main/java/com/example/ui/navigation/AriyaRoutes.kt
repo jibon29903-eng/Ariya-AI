@@ -7,6 +7,10 @@ object AriyaRoutes {
     const val HUB = "hub"
     const val SETTINGS = "settings"
 
+    const val CONTENT_GENERATOR = "content_generator"
+    const val MULTI_APP_WORKFLOW = "multi_app_workflow"
+    const val CUSTOM_SHORTCUTS = "custom_shortcuts"
+
     const val MOBILE_CONTROL = "mobile_control"
     const val SCREEN_INTELLIGENCE = "screen_intelligence"
     const val PERMISSIONS_DASHBOARD = "permissions_dashboard"

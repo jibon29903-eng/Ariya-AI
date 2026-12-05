@@ -3,10 +3,12 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.ConversationSessionEntity
 import com.example.data.local.PluginStateEntity
 import com.example.data.preferences.UserPreferences
 import com.example.di.AppContainer
 import com.example.domain.PrayerTimeCalculator
+import com.example.model.AiModelProfile
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.AriyaModuleId
@@ -14,6 +16,7 @@ import com.example.model.ControlMode
 import com.example.model.PrayerTimesSummary
 import com.example.model.VoicePersona
 import com.example.service.AriyaAccessibilityService
+import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaScreenCaptureService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,7 +28,8 @@ data class HomeDashboardSummary(
     val memoryCount: Int = 0,
     val pendingTasksCount: Int = 0,
     val prayerSummary: PrayerTimesSummary = PrayerTimeCalculator.calculateToday(PrayerTimeCalculator.cityById("dhaka")),
-    val enabledModules: Map<String, Boolean> = emptyMap()
+    val enabledModules: Map<String, Boolean> = emptyMap(),
+    val recentSessions: List<ConversationSessionEntity> = emptyList()
 )
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
@@ -48,15 +52,17 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         container.memoryRepository.memories,
         container.plannerRepository.tasks,
         preferences,
-        pluginStates
-    ) { memories, tasks, prefs, plugins ->
+        pluginStates,
+        container.chatRepository.sessions
+    ) { memories, tasks, prefs, plugins, sessions ->
         val city = PrayerTimeCalculator.cityById(prefs.prayerCityId)
         val enabledMap = plugins.associate { it.pluginId to it.isEnabled }
         HomeDashboardSummary(
             memoryCount = memories.size,
             pendingTasksCount = tasks.count { !it.isCompleted },
             prayerSummary = PrayerTimeCalculator.calculateToday(city),
-            enabledModules = enabledMap
+            enabledModules = enabledMap,
+            recentSessions = sessions.take(5)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -67,6 +73,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     init {
         viewModelScope.launch {
             container.pluginRepository.ensureSeeded()
+            container.shortcutRepository.ensureSeeded()
         }
     }
 
@@ -88,8 +95,38 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setControlMode(mode: ControlMode) {
-        viewModelScope.launch { container.preferencesRepository.setControlMode(mode) }
+        viewModelScope.launch {
+            container.preferencesRepository.setControlMode(mode)
+            container.securityLogRepository.log(
+                category = "PERMISSION",
+                titleBn = "মোবাইল কন্ট্রোল মোড পরিবর্তন",
+                detailBn = mode.labelBn
+            )
+        }
     }
+
+    fun setAiModelProfile(profile: AiModelProfile) {
+        viewModelScope.launch { container.preferencesRepository.setAiModelProfile(profile) }
+    }
+
+    fun setContinuousVoiceMode(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setContinuousVoiceMode(enabled) }
+    }
+
+    fun setFloatingBubbleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setFloatingBubbleEnabled(enabled)
+            container.securityLogRepository.log(
+                category = "PERMISSION",
+                titleBn = if (enabled) "ফ্লোটিং বাবল চালু" else "ফ্লোটিং বাবল বন্ধ",
+                detailBn = if (enabled) "ব্যবহারকারীর সম্মতিতে ফ্লোটিং অ্যাসিস্ট্যান্ট চালু হয়েছে।" else "ফ্লোটিং বাবল বন্ধ করা হয়েছে।"
+            )
+        }
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean = container.secureVault.verifyAppLockPin(pin)
+
+    fun hasAppLockPin(): Boolean = container.secureVault.hasAppLockPin()
 
     fun setVoiceTuning(speed: Float, pitch: Float) {
         viewModelScope.launch { container.preferencesRepository.setVoiceTuning(speed, pitch) }
@@ -116,16 +153,30 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setFeatureToggle(featureKey: String, enabled: Boolean) {
-        viewModelScope.launch { container.preferencesRepository.setFeatureToggle(featureKey, enabled) }
+        viewModelScope.launch {
+            container.preferencesRepository.setFeatureToggle(featureKey, enabled)
+            container.securityLogRepository.log(
+                category = "PERMISSION",
+                titleBn = "ফিচার টগল: $featureKey",
+                detailBn = if (enabled) "চালু করা হয়েছে" else "বন্ধ করা হয়েছে"
+            )
+        }
     }
 
     fun emergencyStopAll() {
         AriyaScreenCaptureService.stopSharing(container.appContext)
+        AriyaFloatingBubbleService.stop(container.appContext)
         AriyaAccessibilityService.triggerEmergencyStop()
         container.speechManager.interruptAll()
         viewModelScope.launch {
             container.preferencesRepository.setFeatureToggle("accessibility", false)
+            container.preferencesRepository.setFloatingBubbleEnabled(false)
             container.preferencesRepository.setControlMode(ControlMode.BASIC)
+            container.securityLogRepository.log(
+                category = "LOCK",
+                titleBn = "জরুরি স্টপ কার্যকর",
+                detailBn = "স্ক্রিন শেয়ার, ভয়েস, ফ্লোটিং বাবল ও অ্যাক্সেসিবিলিটি বন্ধ করা হয়েছে।"
+            )
         }
     }
 

@@ -13,11 +13,14 @@ import com.example.model.ControlMode
 import com.example.service.AriyaAccessibilityService
 import com.example.service.AriyaScreenCaptureService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewModel() {
@@ -48,14 +51,65 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     private val _pendingConfirmation = MutableStateFlow<PendingActionConfirmation?>(null)
     val pendingConfirmation: StateFlow<PendingActionConfirmation?> = _pendingConfirmation.asStateFlow()
 
+    private val _liveGuideEnabled = MutableStateFlow(false)
+    val liveGuideEnabled: StateFlow<Boolean> = _liveGuideEnabled.asStateFlow()
+
+    private val _liveCountdownSec = MutableStateFlow(0)
+    val liveCountdownSec: StateFlow<Int> = _liveCountdownSec.asStateFlow()
+
+    private var liveGuideJob: Job? = null
+    private var lastAnalyzedBitmapId: Int = 0
+
     fun startScreenSharing(context: Context, resultCode: Int, data: Intent) {
         AriyaScreenCaptureService.startSharing(context, resultCode, data)
         _actionFeedback.value = "আপনার অনুমতিক্রমে স্ক্রিন ভিউ চালু হয়েছে।"
     }
 
     fun stopScreenSharing(context: Context) {
+        stopLiveGuide()
         AriyaScreenCaptureService.stopSharing(context)
         _actionFeedback.value = "স্ক্রিন শেয়ারিং বন্ধ করা হয়েছে।"
+    }
+
+    fun toggleLiveGuide(enabled: Boolean) {
+        if (!enabled) {
+            stopLiveGuide()
+            return
+        }
+        if (!isSharing.value) {
+            _analysisError.value = "লাইভ গাইড চালু করার আগে অনুগ্রহ করে 'স্ক্রিন শেয়ার শুরু' চাপুন।"
+            return
+        }
+        _liveGuideEnabled.value = true
+        liveGuideJob?.cancel()
+        liveGuideJob = viewModelScope.launch {
+            while (isActive && _liveGuideEnabled.value && isSharing.value) {
+                for (sec in 7 downTo 1) {
+                    if (!isActive || !_liveGuideEnabled.value || !isSharing.value) break
+                    _liveCountdownSec.value = sec
+                    delay(1_000)
+                }
+                if (!isActive || !_liveGuideEnabled.value || !isSharing.value) break
+                _liveCountdownSec.value = 0
+                val frame = latestScreenshot.value
+                val frameId = if (frame != null) System.identityHashCode(frame) else 0
+                if (frame != null && frameId != lastAnalyzedBitmapId && !_isAnalyzing.value) {
+                    lastAnalyzedBitmapId = frameId
+                    analyzeCurrentScreenInternal(
+                        customQuestion = "বর্তমান স্ক্রিনে নতুন কী দেখা যাচ্ছে তা ২-৩ বাক্যে সহজ বাংলায় ব্যাখ্যা করো এবং কোনো আরবি থাকলে অর্থ বলো।",
+                        translateArabicOnly = false
+                    )
+                }
+            }
+            stopLiveGuide()
+        }
+    }
+
+    private fun stopLiveGuide() {
+        _liveGuideEnabled.value = false
+        _liveCountdownSec.value = 0
+        liveGuideJob?.cancel()
+        liveGuideJob = null
     }
 
     fun enableAdvancedMode() {
@@ -71,48 +125,57 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
             _analysisError.value = "প্রথমে 'স্ক্রিন শেয়ার শুরু করুন' চাপুন এবং স্ক্রিনের একটি ফ্রেম আসতে দিন।"
             return
         }
-
+        lastAnalyzedBitmapId = System.identityHashCode(frame)
         viewModelScope.launch {
-            val prefs = container.preferencesRepository.preferences.first()
-            if (!prefs.screenShareFeatureEnabled) {
-                _analysisError.value = "পারমিশন ড্যাশবোর্ডে স্ক্রিন শেয়ারিং ফিচার বন্ধ করা আছে।"
-                return@launch
-            }
-            _isAnalyzing.value = true
-            _analysisError.value = null
-            _analysisOutput.value = ""
+            analyzeCurrentScreenInternal(customQuestion, translateArabicOnly)
+        }
+    }
 
-            val effectivePrompt = when {
-                customQuestion.isNotBlank() -> customQuestion.trim()
-                translateArabicOnly -> "এই স্ক্রিনের ছবিতে থাকা সমস্ত আরবি লেখা শনাক্ত করো এবং প্রতিটি লেখার সহজ বাংলা অনুবাদ ও উচ্চারণ দাও।"
-                else -> "এই স্ক্রিনে এখন কী দেখা যাচ্ছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো আরবি বা ইংরেজি লেখা থাকলে তার অর্থ ও প্রয়োজনীয় পরবর্তী করণীয় বলো।"
-            }
+    private suspend fun analyzeCurrentScreenInternal(customQuestion: String, translateArabicOnly: Boolean) {
+        val frame = latestScreenshot.value ?: return
+        val prefs = container.preferencesRepository.preferences.first()
+        if (!prefs.screenShareFeatureEnabled) {
+            _analysisError.value = "পারমিশন ড্যাশবোর্ডে স্ক্রিন শেয়ারিং ফিচার বন্ধ করা আছে।"
+            return
+        }
+        _isAnalyzing.value = true
+        _analysisError.value = null
+        _analysisOutput.value = ""
 
-            try {
-                var finalResult = ""
-                container.ariyaBrain.explainImageStream(
-                    bitmap = frame,
-                    userQuestion = effectivePrompt,
-                    language = prefs.language,
-                    moduleId = AriyaModuleId.SCREEN_INTELLIGENCE
-                ).collect { event ->
-                    when (event) {
-                        is StreamChunkEvent.Delta -> _analysisOutput.value = event.accumulatedText
-                        is StreamChunkEvent.Completed -> finalResult = event.fullText
-                    }
+        val effectivePrompt = when {
+            customQuestion.isNotBlank() -> customQuestion.trim()
+            translateArabicOnly -> "এই স্ক্রিনের ছবিতে থাকা সমস্ত আরবি লেখা শনাক্ত করো এবং প্রতিটি লেখার সহজ বাংলা অনুবাদ ও উচ্চারণ দাও।"
+            else -> "এই স্ক্রিনে এখন কী দেখা যাচ্ছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো আরবি বা ইংরেজি লেখা থাকলে তার অর্থ ও প্রয়োজনীয় পরবর্তী করণীয় বলো।"
+        }
+
+        try {
+            var finalResult = ""
+            container.ariyaBrain.explainImageStream(
+                bitmap = frame,
+                userQuestion = effectivePrompt,
+                language = prefs.language,
+                moduleId = AriyaModuleId.SCREEN_INTELLIGENCE
+            ).collect { event ->
+                when (event) {
+                    is StreamChunkEvent.Delta -> _analysisOutput.value = event.accumulatedText
+                    is StreamChunkEvent.Completed -> finalResult = event.fullText
                 }
-                if (finalResult.isNotBlank()) {
-                    _analysisOutput.value = finalResult
-                }
-            } catch (e: TimeoutCancellationException) {
-                _analysisError.value = "স্ক্রিন বিশ্লেষণে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _analysisError.value = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
-            } finally {
-                _isAnalyzing.value = false
             }
+            if (finalResult.isNotBlank()) {
+                _analysisOutput.value = finalResult
+            }
+        } catch (e: TimeoutCancellationException) {
+            val msg = "স্ক্রিন বিশ্লেষণে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
+            _analysisError.value = msg
+            container.securityLogRepository.log("ERROR", "স্ক্রিন বিশ্লেষণ টাইমআউট", msg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
+            _analysisError.value = msg
+            container.securityLogRepository.log("ERROR", "স্ক্রিন বিশ্লেষণ ত্রুটি", msg)
+        } finally {
+            _isAnalyzing.value = false
         }
     }
 
@@ -187,6 +250,7 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     }
 
     fun triggerEmergencyStop(context: Context) {
+        stopLiveGuide()
         AriyaScreenCaptureService.stopSharing(context)
         AriyaAccessibilityService.triggerEmergencyStop()
         speechManager.interruptAll()
@@ -196,6 +260,11 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     fun resetEmergencyStop() {
         AriyaAccessibilityService.clearEmergencyStop()
         _actionFeedback.value = "ইমার্জেন্সি স্টপ রিসেট করা হয়েছে।"
+    }
+
+    override fun onCleared() {
+        stopLiveGuide()
+        super.onCleared()
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

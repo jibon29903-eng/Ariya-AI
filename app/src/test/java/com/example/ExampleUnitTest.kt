@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ai.AriyaBrain
 import com.example.domain.PrayerTimeCalculator
+import com.example.model.AiModelProfile
 import com.example.model.CommandIntentType
 import com.example.model.ControlMode
 import com.example.security.SensitiveDataFilter
@@ -39,6 +40,8 @@ class ExampleUnitTest {
         assertEquals(CommandIntentType.UNKNOWN_COMMAND, CommandIntentType.fromString("nonexistent"))
         assertEquals(ControlMode.BASIC, ControlMode.fromId("unknown"))
         assertEquals(ControlMode.ADVANCED, ControlMode.fromId("advanced"))
+        assertEquals(AiModelProfile.BALANCED, AiModelProfile.fromId("unknown"))
+        assertEquals(AiModelProfile.FAST, AiModelProfile.fromId("fast"))
 
         val brain = AriyaBrain()
         val scrollDown = brain.quickLocalIntentMatch("নিচে স্ক্রল করো")
@@ -52,6 +55,13 @@ class ExampleUnitTest {
         val screenArabic = brain.quickLocalIntentMatch("স্ক্রিনে থাকা আরবি অনুবাদ করো")
         assertEquals(CommandIntentType.SCREEN_ANALYSIS, screenArabic?.intentType)
         assertEquals("ARABIC_TRANSLATE", screenArabic?.targetName)
+
+        val gallery = brain.quickLocalIntentMatch("গ্যালারি খোলো")
+        assertEquals(CommandIntentType.OPEN_APP, gallery?.intentType)
+        assertEquals("gallery", gallery?.targetName)
+
+        val translate = brain.quickLocalIntentMatch("অনুবাদ করে দাও")
+        assertEquals(CommandIntentType.TRANSLATION, translate?.intentType)
 
         assertNull(brain.quickLocalIntentMatch("আজকের আবহাওয়া কেমন?"))
     }

@@ -94,6 +94,55 @@ enum class ControlMode(val id: String, val labelBn: String, val labelEn: String)
     }
 }
 
+enum class AiModelProfile(
+    val id: String,
+    val titleEn: String,
+    val titleBn: String,
+    val subtitleBn: String
+) {
+    BALANCED(
+        id = "balanced",
+        titleEn = "Gemini 4 Hydrogen (Balanced)",
+        titleBn = "ব্যালেন্সড প্রো (Gemini 4 Hydrogen)",
+        subtitleBn = "গভীর যুক্তি, বাংলা অনুবাদ ও নিখুঁত উত্তরের জন্য সেরা"
+    ),
+    FAST(
+        id = "fast",
+        titleEn = "Gemini 3.5 Flash Lite (Fast)",
+        titleBn = "ফাস্ট লাইট (Gemini 3.5 Flash Lite)",
+        subtitleBn = "দ্রুত কমান্ড, চ্যাট ও কম সময়ে উত্তরের জন্য সেরা"
+    );
+
+    companion object {
+        fun fromId(id: String): AiModelProfile =
+            entries.firstOrNull { it.id == id } ?: BALANCED
+    }
+}
+
+enum class ContentTypeOption(val id: String, val labelBn: String, val labelEn: String) {
+    SOCIAL_CAPTION("social_caption", "সোশ্যাল ক্যাপশন ও হ্যাশট্যাগ", "Social Caption & Hashtags"),
+    WHATSAPP_MSG("whatsapp_msg", "হোয়াটসঅ্যাপ বার্তা", "WhatsApp Message"),
+    PROFESSIONAL_MSG("professional_msg", "অফিশিয়াল / পেশাদার মেসেজ", "Professional Message"),
+    ARABIC_EXPLANATION("arabic_explanation", "আরবি-বাংলা ব্যাখ্যা", "Arabic-Bengali Explanation"),
+    SUMMARY("summary", "সংক্ষিপ্ত সারসংক্ষেপ", "Concise Summary"),
+    DESCRIPTION("description", "প্রোডাক্ট বা ভিডিও বিবরণ", "Video / Item Description"),
+    REWRITE("rewrite", "সুন্দর করে পুনর্লিখন", "Rewrite & Polish"),
+    CREATIVE("creative", "সৃজনশীল লেখা / শুভেচ্ছা", "Creative Writing");
+}
+
+enum class ContentToneOption(val labelBn: String, val directiveEn: String) {
+    FRIENDLY("বন্ধুত্বপূর্ণ ও আন্তরিক", "warm, friendly, and conversational"),
+    PROFESSIONAL("মার্জিত ও পেশাদার", "polite, formal, and professional"),
+    INSPIRING("আকর্ষণীয় ও অনুপ্রেরণামূলক", "engaging, inspiring, and creative"),
+    CRISP("সংক্ষিপ্ত ও সরাসরি", "concise, direct, and clear");
+}
+
+enum class ContentLengthOption(val labelBn: String, val directiveEn: String) {
+    SHORT("ছোট (২-৩ লাইন)", "short (2-3 crisp lines)"),
+    MEDIUM("মাঝারি (১-২ অনুচ্ছেদ)", "medium (1-2 clear paragraphs)"),
+    DETAILED("বিস্তারিত", "detailed and well-structured");
+}
+
 enum class CommandIntentType {
     OPEN_APP,
     OPEN_SETTINGS,
@@ -152,19 +201,23 @@ enum class AriyaModuleId(
 ) {
     CHAT_AI("chat_ai", "Chat AI", "চ্যাট AI", "বাংলা, ইংরেজি ও আরবিতে স্মার্ট কথোপকথন", "Natural multi-language AI chat"),
     VOICE_AI("voice_ai", "Voice AI", "ভয়েস AI", "ভয়েসে কথা বলুন ও কমান্ড দিন (মায়া/তিশা/আয়েশা/তানিয়া)", "Hands-free speech commands & personas", "RECORD_AUDIO"),
+    CONTENT_GENERATOR("content_generator", "Content Studio", "কনটেন্ট জেনারেটর", "ক্যাপশন, হ্যাশট্যাগ, মেসেজ, সারসংক্ষেপ ও পুনর্লিখন", "Captions, hashtags, messages & rewriting"),
+    MULTI_APP_WORKFLOW("multi_app_workflow", "Multi-App Workflow", "মাল্টি-অ্যাপ ওয়ার্কফ্লো", "গ্যালারি/ভিডিও বাছাই → ক্যাপশন তৈরি → অ্যাপে প্রস্তুত", "Step-by-step cross-app guided workflows"),
+    CUSTOM_SHORTCUTS("custom_shortcuts", "Shortcuts & Macros", "কাস্টম শর্টকাট", "নিজের শর্টকাট কমান্ড তৈরি ও এক ট্যাপে চালানো", "Create, toggle & run custom shortcuts"),
+    FLOATING_BUBBLE("floating_bubble", "Floating Assistant", "ফ্লোটিং বাবল", "অন্য অ্যাপের ওপর ছোট ভাসমান শর্টকাট প্যানেল", "Optional movable assistant overlay", "SYSTEM_ALERT_WINDOW"),
     MOBILE_CONTROL("mobile_control", "Mobile Control", "মোবাইল কন্ট্রোল", "অ্যাপ, সেটিংস, কল ও হোয়াটসঅ্যাপ কমান্ড", "App launcher, Call & WhatsApp assistant"),
-    SCREEN_INTELLIGENCE("screen_intelligence", "Screen Intelligence", "স্ক্রিন ইন্টেলিজেন্স", "স্ক্রিন বিশ্লেষণ, আরবি অনুবাদ ও অনুমোদিত অ্যাকশন", "MediaProjection vision & assistive controls", "MEDIA_PROJECTION"),
+    SCREEN_INTELLIGENCE("screen_intelligence", "Screen Control", "স্ক্রিন ইন্টেলিজেন্স", "স্ক্রিন বিশ্লেষণ, আরবি অনুবাদ ও অনুমোদিত অ্যাকশন", "MediaProjection vision & assistive controls", "MEDIA_PROJECTION"),
     TRANSLATION_AI("translation_ai", "Translation AI", "আরবি-বাংলা অনুবাদক", "সৌদি কর্মক্ষেত্র ও দৈনন্দিন আরবি-বাংলা অনুবাদ", "Arabic ↔ Bengali + pronunciation & Saudi tips"),
     CAMERA_AI("camera_ai", "Camera AI", "ক্যামেরা AI", "ছবি তুলে বা গ্যালারি থেকে বাংলায় ব্যাখ্যা জানুন", "Capture or pick photo for Bengali explanation", "CAMERA"),
-    PERMISSION_DASHBOARD("permission_dashboard", "Permission Dashboard", "পারমিশন ড্যাশবোর্ড", "মাইক, ক্যামেরা, কল, স্ক্রিন ও অ্যাক্সেসিবিলিটি নিয়ন্ত্রণ", "Manage permissions & emergency stop"),
-    MEMORY("memory", "Memory", "মেমোরি সিস্টেম", "গুরুত্বপূর্ণ তথ্য নিরাপদে সংরক্ষণ ও নিয়ন্ত্রণ", "Private long-term preferences & notes"),
+    PERMISSION_DASHBOARD("permission_dashboard", "Permission Dashboard", "পারমিশন ড্যাশবোর্ড", "মাইক, ক্যামেরা, ওভারলে, স্ক্রিন ও অ্যাক্সেসিবিলিটি নিয়ন্ত্রণ", "Manage permissions & emergency stop"),
+    MEMORY("memory", "Memory", "মেমোরি সিস্টেম", "গুরুত্বপূর্ণ তথ্য ও রুটিন নিরাপদে সংরক্ষণ", "Private long-term preferences & routines"),
     DAILY_PLANNER("daily_planner", "Daily Planner", "দৈনন্দিন ও নামাজ সূচি", "কাজ, রিমাইন্ডার তালিকা ও নামাজের সময়", "Tasks, schedule & city prayer times"),
     LEARNING_TUTOR("learning_tutor", "Learning Tutor", "লার্নিং টিউটর", "সহজ ভাষায় যেকোনো বিষয় শিখুন ও কুইজ দিন", "Step-by-step tutor & practice quizzes"),
     JOB_ASSISTANT("job_assistant", "Job Assistant", "চাকরি সহায়ক", "সিভি, ইন্টারভিউ ও কর্মক্ষেত্র প্রস্তুতি", "CV, interview prep & workplace guidance"),
     EXPENSE_MANAGER("expense_manager", "Expense Manager", "খরচ ব্যবস্থাপক", "দৈনিক আয়-ব্যয় হিসাব ও AI পরামর্শ", "Track daily expenses & get AI insights"),
     TRAVEL_ASSISTANT("travel_assistant", "Travel Assistant", "ভ্রমণ সহায়ক", "ভ্রমণ পরিকল্পনা, প্যাকিং ও দরকারি বাক্য", "Itineraries, checklists & travel phrases"),
     SMART_WRITER("smart_writer", "Smart Message Writer", "স্মার্ট মেসেজ লেখক", "পেশাদার বা সৌজন্যমূলক মেসেজ লিখে নিন", "Craft polite messages in BN / EN / AR"),
-    SECURITY_MANAGER("security_manager", "Security Manager", "সিকিউরিটি ও প্রাইভেসি", "পারমিশন যাচাই ও লোকাল ডেটা নিয়ন্ত্রণ", "Permissions audit & data deletion controls"),
+    SECURITY_MANAGER("security_manager", "Security Manager", "সিকিউরিটি ও প্রাইভেসি", "অ্যাপ লক, অডিট লগ ও ডেটা নিয়ন্ত্রণ", "App lock, security logs & data wipe"),
     PLUGIN_MANAGER("plugin_manager", "Plugin Manager", "প্লাগইন স্টোর", "নিরাপদ মডিউল চালু/বন্ধ ও অনুমতি নিয়ন্ত্রণ", "Enable/disable modules & permissions"),
     TRADING_GUARD("trading_guard", "Trading Guard", "ট্রেডিং গার্ড (শিক্ষামূলক)", "Quotex Real Market রিস্ক ডিসিপ্লিন ও অনুশীলন", "Educational practice & strict risk limits");
 

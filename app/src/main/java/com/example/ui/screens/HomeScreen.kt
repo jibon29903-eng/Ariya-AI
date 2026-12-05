@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,32 +27,43 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,17 +75,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
 import com.example.domain.LocalizedStrings
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
+import com.example.service.AriyaFloatingBubbleService
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.VoiceWaveformVisualizer
 import com.example.ui.navigation.AriyaRoutes
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.HomeDashboardSummary
 
 @Composable
@@ -82,10 +101,16 @@ fun HomeScreen(
     onQuickAsk: (String) -> Unit,
     onNavigate: (String) -> Unit,
     onOpenModule: (AriyaModuleId) -> Unit,
+    onOpenSession: (Long, String) -> Unit = { _, _ -> },
+    onFloatingToggle: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalizedStrings.forLanguage(preferences.language)
     var quickPrompt by remember { mutableStateOf("") }
+    var showOverlayConsent by remember { mutableStateOf(false) }
+
+    val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
 
     Box(
         modifier = modifier
@@ -94,7 +119,7 @@ fun HomeScreen(
                 Brush.verticalGradient(
                     listOf(
                         MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                         MaterialTheme.colorScheme.background
                     )
                 )
@@ -106,10 +131,50 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Top bar identity + Profile/Settings shortcut
             item {
-                // Hero Avatar + Identity Card
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondary)
+                        )
+                        Text(
+                            text = "ARIYA AI V3.0 • ${preferences.voicePersona.bengaliName} • ${if (preferences.aiModelProfile.id == "fast") "Fast" else "Balanced"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(
+                            onClick = { onNavigate(AriyaRoutes.SETTINGS) },
+                            modifier = Modifier.testTag("home_profile_settings_button")
+                        ) {
+                            Icon(Icons.Filled.Person, contentDescription = strings.profileTitle, tint = MaterialTheme.colorScheme.secondary)
+                        }
+                        IconButton(
+                            onClick = { onNavigate(AriyaRoutes.SETTINGS) },
+                            modifier = Modifier.testTag("home_settings_shortcut")
+                        ) {
+                            Icon(Icons.Filled.Settings, contentDescription = strings.navSettings)
+                        }
+                    }
+                }
+            }
+
+            // V3.0 Hero Avatar + Waveform + Greeting + Voice Activation + Text Ask
+            item {
                 FuturisticCard(accentBorder = true) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -117,43 +182,78 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary)
-                                )
-                                Text(
-                                    text = "ARIYA AI V2.0 • ${preferences.voicePersona.bengaliName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "${strings.welcomeBack}, ${preferences.userName}",
-                                style = MaterialTheme.typography.headlineSmall,
+                                text = "আসসালামু আলাইকুম! আমি ARIYA AI। কীভাবে সাহায্য করতে পারি?",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = strings.ariyaSubtitle,
+                                text = "স্বাগতম, ${preferences.userName} • ${preferences.controlMode.labelBn}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         AriyaOrbAvatar(
-                            size = 92.dp,
-                            isActive = false
+                            size = 86.dp,
+                            isActive = true
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    VoiceWaveformVisualizer(
+                        isListening = false,
+                        isSpeaking = false,
+                        rmsLevel = 0.25f
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Voice Activation + Floating Bubble Shortcut Row
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Button(
+                            onClick = { onNavigate(AriyaRoutes.VOICE) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_voice_activate_button")
+                        ) {
+                            Icon(Icons.Filled.Mic, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ভয়েসে বলুন")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!Settings.canDrawOverlays(context)) {
+                                    showOverlayConsent = true
+                                } else if (isBubbleRunning) {
+                                    AriyaFloatingBubbleService.stop(context)
+                                    onFloatingToggle(false)
+                                } else {
+                                    val started = AriyaFloatingBubbleService.start(context)
+                                    onFloatingToggle(started)
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_floating_bubble_button")
+                        ) {
+                            Icon(
+                                Icons.Filled.BubbleChart,
+                                contentDescription = null,
+                                tint = if (isBubbleRunning) EmeraldSuccess else MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isBubbleRunning) "বাবল বন্ধ" else "ফ্লোটিং বাবল")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // Language Switcher Row
                     Row(
@@ -175,7 +275,7 @@ fun HomeScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Quick Ask Input
                     Row(
@@ -235,19 +335,19 @@ fun HomeScreen(
                 }
             }
 
-            // 4 Core Launch Tiles
+            // V3.0 Core Quick Launch Grid (8 key actions)
             item {
                 Text(
                     text = strings.quickActions,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         QuickActionTile(
                             title = if (preferences.language == AppLanguage.BENGALI) "চ্যাট AI" else "Chat AI",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "বাংলা ও বহুভাষী সহায়ক" else "Smart Gemini chat",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "বাংলা, ইংরেজি ও আরবি চ্যাট" else "Multi-language Gemini chat",
                             icon = Icons.Filled.ChatBubble,
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -256,14 +356,36 @@ fun HomeScreen(
                             onClick = { onNavigate(AriyaRoutes.CHAT) }
                         )
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "ভয়েস AI" else "Voice AI",
-                            subtitle = "${preferences.voicePersona.bengaliName} • ${preferences.voicePersona.englishName}",
-                            icon = Icons.Filled.GraphicEq,
+                            title = if (preferences.language == AppLanguage.BENGALI) "কনটেন্ট স্টুডিও" else "Content Studio",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "ক্যাপশন, হ্যাশট্যাগ ও মেসেজ" else "Captions, hashtags & polish",
+                            icon = Icons.Filled.AutoAwesome,
                             accent = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("home_tile_voice"),
-                            onClick = { onNavigate(AriyaRoutes.VOICE) }
+                                .testTag("home_tile_content_studio"),
+                            onClick = { onNavigate(AriyaRoutes.CONTENT_GENERATOR) }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        QuickActionTile(
+                            title = if (preferences.language == AppLanguage.BENGALI) "মাল্টি-অ্যাপ ফ্লো" else "Workflows",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "ভিডিও → ক্যাপশন → শেয়ার" else "Guided cross-app steps",
+                            icon = Icons.Filled.AccountTree,
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_workflows"),
+                            onClick = { onNavigate(AriyaRoutes.MULTI_APP_WORKFLOW) }
+                        )
+                        QuickActionTile(
+                            title = if (preferences.language == AppLanguage.BENGALI) "কাস্টম শর্টকাট" else "Shortcuts",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "নিজস্ব ম্যাক্রো ও এক-ট্যাপ" else "Custom macros & triggers",
+                            icon = Icons.Filled.Bolt,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_shortcuts"),
+                            onClick = { onNavigate(AriyaRoutes.CUSTOM_SHORTCUTS) }
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -300,8 +422,8 @@ fun HomeScreen(
                             onClick = { onNavigate(AriyaRoutes.MOBILE_CONTROL) }
                         )
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন ও পারমিশন" else "Screen & Perms",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন বিশ্লেষণ ও জরুরি স্টপ" else "Screen View & Dashboard",
+                            title = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন কন্ট্রোল" else "Screen Control",
+                            subtitle = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন বিশ্লেষণ ও অটোমেশন" else "Screen View & Accessibility",
                             icon = Icons.Filled.Visibility,
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier
@@ -313,7 +435,45 @@ fun HomeScreen(
                 }
             }
 
-            // Live Prayer & Planner + Security Snapshot Row
+            // Recent Conversations
+            if (summary.recentSessions.isNotEmpty()) {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Text("সাম্প্রতিক কথোপকথন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(summary.recentSessions, key = { it.id }) { session ->
+                            FuturisticCard(
+                                onClick = { onOpenSession(session.id, session.moduleId) },
+                                modifier = Modifier
+                                    .width(196.dp)
+                                    .testTag("home_recent_session_${session.id}")
+                            ) {
+                                Text(
+                                    text = session.title.ifBlank { "ARIYA কথোপকথন" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = AriyaModuleId.fromId(session.moduleId).titleBn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live Prayer & Planner + Memory Snapshot Row
             item {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -329,11 +489,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.CalendarMonth,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
+                            Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Text(
                                 text = summary.prayerSummary.city.nameBn,
                                 style = MaterialTheme.typography.labelLarge,
@@ -366,11 +522,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Memory,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            Icon(Icons.Filled.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
                                 text = "মেমোরি ও সুরক্ষা",
                                 style = MaterialTheme.typography.labelLarge,
@@ -387,7 +539,9 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (preferences.sensitiveDataGuardEnabled) "পাসওয়ার্ড গার্ড চালু" else "গার্ড বন্ধ",
+                            text = if (preferences.appLockEnabled) "অ্যাপ লক + গার্ড চালু"
+                            else if (preferences.sensitiveDataGuardEnabled) "পাসওয়ার্ড গার্ড চালু"
+                            else "গার্ড বন্ধ",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -420,6 +574,9 @@ fun HomeScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 val featuredModules = listOf(
+                    AriyaModuleId.CONTENT_GENERATOR,
+                    AriyaModuleId.MULTI_APP_WORKFLOW,
+                    AriyaModuleId.CUSTOM_SHORTCUTS,
                     AriyaModuleId.MOBILE_CONTROL,
                     AriyaModuleId.SCREEN_INTELLIGENCE,
                     AriyaModuleId.PERMISSION_DASHBOARD,
@@ -432,9 +589,7 @@ fun HomeScreen(
                     AriyaModuleId.SECURITY_MANAGER,
                     AriyaModuleId.PLUGIN_MANAGER
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(featuredModules) { moduleId ->
                         val enabled = summary.enabledModules[moduleId.id] ?: true
                         ModuleChipCard(
@@ -447,6 +602,31 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showOverlayConsent) {
+        AlertDialog(
+            onDismissRequest = { showOverlayConsent = false },
+            title = { Text("ফ্লোটিং বাবল অনুমতি") },
+            text = {
+                Text("অন্যান্য অ্যাপের ওপর ছোট ARIYA ভাসমান শর্টকাট বাবল দেখানোর জন্য Android-এর 'Display over other apps' অনুমতি প্রয়োজন। আপনি যেকোনো সময় বন্ধ করতে পারবেন। সেটিংস খুলবেন?")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showOverlayConsent = false
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    runCatching { context.startActivity(intent) }
+                }) {
+                    Text("সেটিংস খুলুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOverlayConsent = false }) { Text("বাতিল") }
+            }
+        )
     }
 }
 
@@ -543,6 +723,10 @@ private fun ModuleChipCard(
 fun moduleIcon(moduleId: AriyaModuleId): ImageVector = when (moduleId) {
     AriyaModuleId.CHAT_AI -> Icons.Filled.ChatBubble
     AriyaModuleId.VOICE_AI -> Icons.Filled.GraphicEq
+    AriyaModuleId.CONTENT_GENERATOR -> Icons.Filled.AutoAwesome
+    AriyaModuleId.MULTI_APP_WORKFLOW -> Icons.Filled.AccountTree
+    AriyaModuleId.CUSTOM_SHORTCUTS -> Icons.Filled.Bolt
+    AriyaModuleId.FLOATING_BUBBLE -> Icons.Filled.BubbleChart
     AriyaModuleId.MOBILE_CONTROL -> Icons.Filled.PhoneAndroid
     AriyaModuleId.SCREEN_INTELLIGENCE -> Icons.Filled.Visibility
     AriyaModuleId.PERMISSION_DASHBOARD -> Icons.Filled.AdminPanelSettings

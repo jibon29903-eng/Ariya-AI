@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -29,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +57,9 @@ import com.example.ui.components.FuturisticCard
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.SecurityPluginViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SecurityScreen(
@@ -64,6 +72,7 @@ fun SecurityScreen(
 ) {
     val context = LocalContext.current
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val securityLogs by viewModel.securityLogs.collectAsStateWithLifecycle()
 
     val hasMicPermission = ContextCompat.checkSelfPermission(
         context, Manifest.permission.RECORD_AUDIO
@@ -73,6 +82,8 @@ fun SecurityScreen(
     ) == PackageManager.PERMISSION_GRANTED
 
     var pendingWipeAction by remember { mutableStateOf<String?>(null) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinDraft by remember { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -170,7 +181,99 @@ fun SecurityScreen(
                             .height(48.dp)
                             .testTag("security_open_perm_dashboard")
                     ) {
-                        Text("সব ৭টি পারমিশন ড্যাশবোর্ড ও ইমার্জেন্সি স্টপ খুলুন")
+                        Text("সব ৮টি পারমিশন ড্যাশবোর্ড ও ইমার্জেন্সি স্টপ খুলুন")
+                    }
+                }
+            }
+
+            // Optional App Lock (Hashed PIN in SecureVault, never in Memory)
+            item {
+                FuturisticCard(accentBorder = preferences.appLockEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("অ্যাপ লক পিন (ঐচ্ছিক)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "অ্যাপ খোলার সময় ৪+ সংখ্যার পিন চাইবে (SHA-256 হ্যাশড ও KeyStore-এ সুরক্ষিত; মেমোরিতে সংরক্ষিত হয় না)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.appLockEnabled,
+                            onCheckedChange = { enable ->
+                                if (enable) {
+                                    pinDraft = ""
+                                    showPinDialog = true
+                                } else {
+                                    viewModel.disableAppLock()
+                                }
+                            },
+                            modifier = Modifier.testTag("security_app_lock_switch")
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            pinDraft = ""
+                            showPinDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("security_set_pin_button")
+                    ) {
+                        Text(if (viewModel.hasAppLockPin()) "অ্যাপ লক পিন পরিবর্তন করুন" else "৪ সংখ্যার অ্যাপ লক পিন সেট করুন")
+                    }
+                }
+            }
+
+            // Security & Error Audit Logs
+            item {
+                FuturisticCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            Text("অডিট ও ত্রুটি লগ (${securityLogs.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (securityLogs.isNotEmpty()) {
+                            TextButton(
+                                onClick = { viewModel.clearSecurityLogs() },
+                                modifier = Modifier.testTag("security_clear_logs_button")
+                            ) {
+                                Text("লগ মুছুন")
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (securityLogs.isEmpty()) {
+                        Text(
+                            text = "এখনো কোনো নিরাপত্তা বা ত্রুটির লগ নেই।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val fmt = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
+                        securityLogs.take(12).forEach { entry ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "[${entry.category}] ${entry.titleBn} • ${fmt.format(Date(entry.timestamp))}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (entry.category == "ERROR") CrimsonError else MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = entry.detailBn,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -214,6 +317,43 @@ fun SecurityScreen(
                 }
             }
         }
+    }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text("অ্যাপ লক পিন সেট করুন") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("কমপক্ষে ৪ সংখ্যার (0-9) পিন দিন। এটি এনক্রিপ্টেড হ্যাশ হিসেবে নিরাপদে থাকবে।")
+                    OutlinedTextField(
+                        value = pinDraft,
+                        onValueChange = { input -> pinDraft = input.filter { it.isDigit() }.take(8) },
+                        label = { Text("নতুন পিন") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.testTag("security_pin_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pinDraft.length >= 4,
+                    onClick = {
+                        if (viewModel.enableAppLockWithPin(pinDraft)) {
+                            showPinDialog = false
+                            pinDraft = ""
+                        }
+                    }
+                ) {
+                    Text("সংরক্ষণ ও চালু")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text("বাতিল") }
+            }
+        )
     }
 
     if (pendingWipeAction != null) {

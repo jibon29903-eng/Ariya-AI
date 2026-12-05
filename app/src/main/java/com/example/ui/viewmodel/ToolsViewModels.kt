@@ -10,6 +10,7 @@ import com.example.data.local.ExpenseEntity
 import com.example.data.local.MemoryEntity
 import com.example.data.local.PlannerTaskEntity
 import com.example.data.local.PluginStateEntity
+import com.example.data.local.SecurityAuditLogEntity
 import com.example.data.local.TradingEntryEntity
 import com.example.data.repository.MemorySaveResult
 import com.example.di.AppContainer
@@ -431,10 +432,52 @@ class SecurityPluginViewModel(private val container: AppContainer) : ViewModel()
     val pluginStates: StateFlow<List<PluginStateEntity>> = container.pluginRepository.pluginStates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val securityLogs: StateFlow<List<SecurityAuditLogEntity>> = container.securityLogRepository.logs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
     val isKeystoreReady: Boolean by lazy { container.secureVault.isKeystoreReady() }
+
+    fun hasAppLockPin(): Boolean = container.secureVault.hasAppLockPin()
+
+    fun enableAppLockWithPin(pin: String): Boolean {
+        val ok = container.secureVault.setAppLockPin(pin)
+        if (!ok) {
+            _statusBanner.value = "কমপক্ষে ৪ সংখ্যার (0-9) পিন দিন।"
+            return false
+        }
+        viewModelScope.launch {
+            container.preferencesRepository.setAppLockEnabled(true)
+            container.securityLogRepository.log(
+                category = "LOCK",
+                titleBn = "অ্যাপ লক পিন চালু",
+                detailBn = "হ্যাশকৃত পিন দিয়ে অ্যাপ লক সক্রিয় করা হয়েছে।"
+            )
+            _statusBanner.value = "অ্যাপ লক পিন নিরাপদে সংরক্ষিত ও চালু হয়েছে।"
+        }
+        return true
+    }
+
+    fun disableAppLock() {
+        viewModelScope.launch {
+            container.preferencesRepository.setAppLockEnabled(false)
+            container.securityLogRepository.log(
+                category = "LOCK",
+                titleBn = "অ্যাপ লক বন্ধ",
+                detailBn = "ব্যবহারকারী অ্যাপ লক বন্ধ করেছেন।"
+            )
+            _statusBanner.value = "অ্যাপ লক বন্ধ করা হয়েছে।"
+        }
+    }
+
+    fun clearSecurityLogs() {
+        viewModelScope.launch {
+            container.securityLogRepository.clearLogs()
+            _statusBanner.value = "সিকিউরিটি অডিট লগ মুছে ফেলা হয়েছে।"
+        }
+    }
 
     fun togglePlugin(spec: AriyaPluginSpec, enable: Boolean, permissionApproved: Boolean) {
         if (spec.isCoreAlwaysOn) return
@@ -468,6 +511,8 @@ class SecurityPluginViewModel(private val container: AppContainer) : ViewModel()
             container.plannerRepository.clearAllTasks()
             container.tradingRepository.clearAll()
             container.expenseRepository.clearAll()
+            container.shortcutRepository.clearAll()
+            container.securityLogRepository.clearLogs()
             container.preferencesRepository.resetAll()
             container.secureVault.clearAll()
             _statusBanner.value = "অ্যাপের সমস্ত লোকাল ডেটা নিরাপদে রিসেট করা হয়েছে।"

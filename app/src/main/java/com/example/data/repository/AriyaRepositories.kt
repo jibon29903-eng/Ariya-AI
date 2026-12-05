@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.ChatDao
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ConversationSessionEntity
+import com.example.data.local.CustomShortcutEntity
 import com.example.data.local.ExpenseDao
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.MemoryDao
@@ -11,6 +12,9 @@ import com.example.data.local.PlannerDao
 import com.example.data.local.PlannerTaskEntity
 import com.example.data.local.PluginDao
 import com.example.data.local.PluginStateEntity
+import com.example.data.local.SecurityAuditLogEntity
+import com.example.data.local.SecurityLogDao
+import com.example.data.local.ShortcutDao
 import com.example.data.local.TradingDao
 import com.example.data.local.TradingEntryEntity
 import com.example.model.AriyaModuleId
@@ -203,6 +207,30 @@ class PluginRepository(private val pluginDao: PluginDao) {
             capabilitySummaryEn = "Speech recognition & spoken responses"
         ),
         AriyaPluginSpec(
+            moduleId = AriyaModuleId.CONTENT_GENERATOR,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "সোশ্যাল ক্যাপশন, হ্যাশট্যাগ, মেসেজ ও পুনর্লিখন স্টুডিও",
+            capabilitySummaryEn = "AI Content Studio for captions, messages & summaries"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.MULTI_APP_WORKFLOW,
+            declaredPermissions = listOf("INTERNET"),
+            capabilitySummaryBn = "ফাইল/ভিডিও বাছাই থেকে ক্যাপশন তৈরি ও অ্যাপে শেয়ার ওয়ার্কফ্লো",
+            capabilitySummaryEn = "Cross-app guided workflow engine"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.CUSTOM_SHORTCUTS,
+            declaredPermissions = listOf("LOCAL_STORAGE"),
+            capabilitySummaryBn = "নিজস্ব কমান্ড শর্টকাট ও ম্যাক্রো তৈরি এবং পরিচালনা",
+            capabilitySummaryEn = "User-defined shortcuts & automation macros"
+        ),
+        AriyaPluginSpec(
+            moduleId = AriyaModuleId.FLOATING_BUBBLE,
+            declaredPermissions = listOf("SYSTEM_ALERT_WINDOW"),
+            capabilitySummaryBn = "অন্য অ্যাপের ওপর ছোট ভাসমান অ্যাসিস্ট্যান্ট বাবল",
+            capabilitySummaryEn = "Optional movable floating assistant overlay"
+        ),
+        AriyaPluginSpec(
             moduleId = AriyaModuleId.MOBILE_CONTROL,
             declaredPermissions = listOf("READ_CONTACTS", "CALL_PHONE", "QUERY_ALL_PACKAGES"),
             capabilitySummaryBn = "অ্যাপ খোলা, সিস্টেম সেটিংস, কল ও হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট",
@@ -305,5 +333,116 @@ class PluginRepository(private val pluginDao: PluginDao) {
                 updatedAt = System.currentTimeMillis()
             )
         )
+    }
+}
+
+class ShortcutRepository(private val shortcutDao: ShortcutDao) {
+    val shortcuts: Flow<List<CustomShortcutEntity>> = shortcutDao.observeShortcuts()
+
+    suspend fun ensureSeeded() {
+        if (shortcutDao.countShortcuts() > 0) return
+        val defaults = listOf(
+            CustomShortcutEntity(
+                title = "আমার দৈনিক সহায়ক খুলুন",
+                commandText = "দৈনিক পরিকল্পনা ও নামাজের সূচি দেখাও",
+                moduleId = AriyaModuleId.DAILY_PLANNER.id,
+                requiresConfirmation = false
+            ),
+            CustomShortcutEntity(
+                title = "গ্যালারি ওপেন করুন",
+                commandText = "গ্যালারি খোলো",
+                moduleId = AriyaModuleId.MOBILE_CONTROL.id,
+                requiresConfirmation = false
+            ),
+            CustomShortcutEntity(
+                title = "ভয়েস অ্যাসিস্ট্যান্ট শুরু করুন",
+                commandText = "ভয়েস অ্যাসিস্ট্যান্ট চালু করো",
+                moduleId = AriyaModuleId.VOICE_AI.id,
+                requiresConfirmation = false
+            ),
+            CustomShortcutEntity(
+                title = "আরবি লেখা অনুবাদ করুন",
+                commandText = "আরবি-বাংলা অনুবাদক খোলো",
+                moduleId = AriyaModuleId.TRANSLATION_AI.id,
+                requiresConfirmation = false
+            ),
+            CustomShortcutEntity(
+                title = "মেসেজ প্রস্তুত করুন",
+                commandText = "একটি ভদ্র হোয়াটসঅ্যাপ মেসেজ তৈরি করো",
+                moduleId = AriyaModuleId.CONTENT_GENERATOR.id,
+                requiresConfirmation = true
+            )
+        )
+        defaults.forEach { shortcutDao.insertShortcut(it) }
+    }
+
+    suspend fun addShortcut(
+        title: String,
+        commandText: String,
+        moduleId: String,
+        requiresConfirmation: Boolean
+    ) {
+        val now = System.currentTimeMillis()
+        shortcutDao.insertShortcut(
+            CustomShortcutEntity(
+                title = title.trim(),
+                commandText = commandText.trim(),
+                moduleId = moduleId,
+                isEnabled = true,
+                requiresConfirmation = requiresConfirmation,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun updateShortcut(
+        shortcut: CustomShortcutEntity,
+        title: String,
+        commandText: String,
+        requiresConfirmation: Boolean
+    ) {
+        shortcutDao.updateShortcut(
+            shortcut.copy(
+                title = title.trim(),
+                commandText = commandText.trim(),
+                requiresConfirmation = requiresConfirmation,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun setEnabled(id: Long, enabled: Boolean) {
+        shortcutDao.setShortcutEnabled(id, enabled, System.currentTimeMillis())
+    }
+
+    suspend fun recordUsage(id: Long) {
+        shortcutDao.incrementUsage(id, System.currentTimeMillis())
+    }
+
+    suspend fun deleteShortcut(id: Long) {
+        shortcutDao.deleteShortcut(id)
+    }
+
+    suspend fun clearAll() {
+        shortcutDao.clearAllShortcuts()
+    }
+}
+
+class SecurityLogRepository(private val securityLogDao: SecurityLogDao) {
+    val logs: Flow<List<SecurityAuditLogEntity>> = securityLogDao.observeLogs()
+
+    suspend fun log(category: String, titleBn: String, detailBn: String) {
+        securityLogDao.insertLog(
+            SecurityAuditLogEntity(
+                category = category,
+                titleBn = titleBn,
+                detailBn = detailBn
+            )
+        )
+    }
+
+    suspend fun clearLogs() {
+        securityLogDao.clearLogs()
     }
 }

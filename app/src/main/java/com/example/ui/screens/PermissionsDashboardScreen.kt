@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -53,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
 import com.example.domain.AndroidActionEngine
 import com.example.service.AriyaAccessibilityService
+import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaScreenCaptureService
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
@@ -75,6 +80,7 @@ fun PermissionsDashboardScreen(
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
 
     val isSharing by AriyaScreenCaptureService.isSharing.collectAsStateWithLifecycle()
+    val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
     val isAccessibilityConnected by AriyaAccessibilityService.isServiceConnected.collectAsStateWithLifecycle()
     val isEmergencyStopped by AriyaAccessibilityService.isEmergencyStopped.collectAsStateWithLifecycle()
 
@@ -93,6 +99,7 @@ fun PermissionsDashboardScreen(
     val cameraGranted = isGranted(Manifest.permission.CAMERA)
     val contactsGranted = isGranted(Manifest.permission.READ_CONTACTS)
     val phoneGranted = isGranted(Manifest.permission.CALL_PHONE)
+    val overlayGranted = Settings.canDrawOverlays(context)
     val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         isGranted(Manifest.permission.POST_NOTIFICATIONS)
     } else {
@@ -277,6 +284,45 @@ fun PermissionsDashboardScreen(
                     actionLabel = "অ্যাক্সেসিবিলিটি সেটিংস",
                     onActionClick = { actionEngine.openSystemSettings("accessibility") },
                     testTagPrefix = "perm_accessibility"
+                )
+            }
+
+            item {
+                PermissionDashboardCard(
+                    icon = Icons.Filled.BubbleChart,
+                    title = "৮. ফ্লোটিং বাবল ওভারলে (Display Over Other Apps)",
+                    explanationBn = "অন্য অ্যাপের ওপর ছোট ভাসমান ARIYA শর্টকাট বাবল দেখানোর জন্য (কখনোই গোপনে অডিও বা স্ক্রিন রেকর্ড করে না)।",
+                    statusLabel = when {
+                        isBubbleRunning -> "বাবল চালু আছে"
+                        overlayGranted -> "অনুমোদিত (বন্ধ)"
+                        else -> "অনুমতি দেওয়া হয়নি"
+                    },
+                    isActive = overlayGranted && preferences.overlayFeatureEnabled && isBubbleRunning,
+                    featureEnabled = preferences.overlayFeatureEnabled,
+                    onToggleFeature = { enabled ->
+                        if (!enabled) AriyaFloatingBubbleService.stop(context)
+                        onToggleFeature("overlay", enabled)
+                    },
+                    actionLabel = when {
+                        !overlayGranted -> "ওভারলে অনুমতি দিন"
+                        isBubbleRunning -> "ফ্লোটিং বাবল বন্ধ করুন"
+                        else -> "ফ্লোটিং বাবল চালু করুন"
+                    },
+                    onActionClick = {
+                        if (!overlayGranted) {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            runCatching { context.startActivity(intent) }
+                        } else if (isBubbleRunning) {
+                            AriyaFloatingBubbleService.stop(context)
+                        } else {
+                            AriyaFloatingBubbleService.start(context)
+                        }
+                        permissionRefreshTick++
+                    },
+                    testTagPrefix = "perm_overlay"
                 )
             }
         }

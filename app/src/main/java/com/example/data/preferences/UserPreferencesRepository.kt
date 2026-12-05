@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AiModelProfile
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.ControlMode
@@ -25,8 +26,12 @@ data class UserPreferences(
     val voicePersona: VoicePersona = VoicePersona.MAYA,
     val themeMode: AppThemeMode = AppThemeMode.FUTURISTIC_NAVY,
     val controlMode: ControlMode = ControlMode.BASIC,
+    val aiModelProfile: AiModelProfile = AiModelProfile.BALANCED,
     val voiceSpeedMultiplier: Float = 1.0f,
     val voicePitchMultiplier: Float = 1.0f,
+    val continuousVoiceMode: Boolean = false,
+    val floatingBubbleEnabled: Boolean = false,
+    val appLockEnabled: Boolean = false,
     val memoryEnabled: Boolean = true,
     val sensitiveDataGuardEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
@@ -40,7 +45,8 @@ data class UserPreferences(
     val contactsFeatureEnabled: Boolean = true,
     val phoneFeatureEnabled: Boolean = true,
     val screenShareFeatureEnabled: Boolean = true,
-    val accessibilityFeatureEnabled: Boolean = false
+    val accessibilityFeatureEnabled: Boolean = false,
+    val overlayFeatureEnabled: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -50,8 +56,12 @@ class UserPreferencesRepository(private val context: Context) {
         val VOICE_PERSONA = stringPreferencesKey("voice_persona_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CONTROL_MODE = stringPreferencesKey("control_mode")
+        val AI_MODEL_PROFILE = stringPreferencesKey("ai_model_profile")
         val VOICE_SPEED = floatPreferencesKey("voice_speed_multiplier")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch_multiplier")
+        val CONTINUOUS_VOICE = booleanPreferencesKey("continuous_voice_mode")
+        val FLOATING_BUBBLE = booleanPreferencesKey("floating_bubble_enabled")
+        val APP_LOCK = booleanPreferencesKey("app_lock_enabled")
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
         val SENSITIVE_GUARD = booleanPreferencesKey("sensitive_guard_enabled")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
@@ -66,6 +76,7 @@ class UserPreferencesRepository(private val context: Context) {
         val PHONE_FEATURE = booleanPreferencesKey("feature_phone_enabled")
         val SCREEN_SHARE_FEATURE = booleanPreferencesKey("feature_screen_share_enabled")
         val ACCESSIBILITY_FEATURE = booleanPreferencesKey("feature_accessibility_enabled")
+        val OVERLAY_FEATURE = booleanPreferencesKey("feature_overlay_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.ariyaDataStore.data.map { prefs ->
@@ -75,8 +86,12 @@ class UserPreferencesRepository(private val context: Context) {
             voicePersona = VoicePersona.fromId(prefs[Keys.VOICE_PERSONA] ?: VoicePersona.MAYA.id),
             themeMode = AppThemeMode.fromId(prefs[Keys.THEME_MODE] ?: AppThemeMode.FUTURISTIC_NAVY.id),
             controlMode = ControlMode.fromId(prefs[Keys.CONTROL_MODE] ?: ControlMode.BASIC.id),
+            aiModelProfile = AiModelProfile.fromId(prefs[Keys.AI_MODEL_PROFILE] ?: AiModelProfile.BALANCED.id),
             voiceSpeedMultiplier = (prefs[Keys.VOICE_SPEED] ?: 1.0f).coerceIn(0.6f, 1.5f),
             voicePitchMultiplier = (prefs[Keys.VOICE_PITCH] ?: 1.0f).coerceIn(0.7f, 1.4f),
+            continuousVoiceMode = prefs[Keys.CONTINUOUS_VOICE] ?: false,
+            floatingBubbleEnabled = prefs[Keys.FLOATING_BUBBLE] ?: false,
+            appLockEnabled = prefs[Keys.APP_LOCK] ?: false,
             memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
             sensitiveDataGuardEnabled = prefs[Keys.SENSITIVE_GUARD] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
@@ -90,7 +105,8 @@ class UserPreferencesRepository(private val context: Context) {
             contactsFeatureEnabled = prefs[Keys.CONTACTS_FEATURE] ?: true,
             phoneFeatureEnabled = prefs[Keys.PHONE_FEATURE] ?: true,
             screenShareFeatureEnabled = prefs[Keys.SCREEN_SHARE_FEATURE] ?: true,
-            accessibilityFeatureEnabled = prefs[Keys.ACCESSIBILITY_FEATURE] ?: false
+            accessibilityFeatureEnabled = prefs[Keys.ACCESSIBILITY_FEATURE] ?: false,
+            overlayFeatureEnabled = prefs[Keys.OVERLAY_FEATURE] ?: true
         )
     }
 
@@ -114,11 +130,27 @@ class UserPreferencesRepository(private val context: Context) {
         context.ariyaDataStore.edit { it[Keys.CONTROL_MODE] = mode.id }
     }
 
+    suspend fun setAiModelProfile(profile: AiModelProfile) {
+        context.ariyaDataStore.edit { it[Keys.AI_MODEL_PROFILE] = profile.id }
+    }
+
     suspend fun setVoiceTuning(speed: Float, pitch: Float) {
         context.ariyaDataStore.edit {
             it[Keys.VOICE_SPEED] = speed.coerceIn(0.6f, 1.5f)
             it[Keys.VOICE_PITCH] = pitch.coerceIn(0.7f, 1.4f)
         }
+    }
+
+    suspend fun setContinuousVoiceMode(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.CONTINUOUS_VOICE] = enabled }
+    }
+
+    suspend fun setFloatingBubbleEnabled(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.FLOATING_BUBBLE] = enabled }
+    }
+
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.APP_LOCK] = enabled }
     }
 
     suspend fun setMemoryEnabled(enabled: Boolean) {
@@ -146,6 +178,7 @@ class UserPreferencesRepository(private val context: Context) {
                 "phone" -> prefs[Keys.PHONE_FEATURE] = enabled
                 "screen_share" -> prefs[Keys.SCREEN_SHARE_FEATURE] = enabled
                 "accessibility" -> prefs[Keys.ACCESSIBILITY_FEATURE] = enabled
+                "overlay" -> prefs[Keys.OVERLAY_FEATURE] = enabled
             }
         }
     }

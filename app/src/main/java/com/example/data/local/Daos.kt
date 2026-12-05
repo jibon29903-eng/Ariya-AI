@@ -132,3 +132,42 @@ interface PluginDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(states: List<PluginStateEntity>)
 }
+
+@Dao
+interface ShortcutDao {
+    @Query("SELECT * FROM custom_shortcuts ORDER BY usageCount DESC, updatedAt DESC")
+    fun observeShortcuts(): Flow<List<CustomShortcutEntity>>
+
+    @Query("SELECT COUNT(*) FROM custom_shortcuts")
+    suspend fun countShortcuts(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertShortcut(shortcut: CustomShortcutEntity): Long
+
+    @Update
+    suspend fun updateShortcut(shortcut: CustomShortcutEntity)
+
+    @Query("UPDATE custom_shortcuts SET isEnabled = :enabled, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setShortcutEnabled(id: Long, enabled: Boolean, updatedAt: Long)
+
+    @Query("UPDATE custom_shortcuts SET usageCount = usageCount + 1, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun incrementUsage(id: Long, updatedAt: Long)
+
+    @Query("DELETE FROM custom_shortcuts WHERE id = :id")
+    suspend fun deleteShortcut(id: Long)
+
+    @Query("DELETE FROM custom_shortcuts")
+    suspend fun clearAllShortcuts()
+}
+
+@Dao
+interface SecurityLogDao {
+    @Query("SELECT * FROM security_audit_logs ORDER BY timestamp DESC LIMIT 80")
+    fun observeLogs(): Flow<List<SecurityAuditLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: SecurityAuditLogEntity): Long
+
+    @Query("DELETE FROM security_audit_logs")
+    suspend fun clearLogs()
+}

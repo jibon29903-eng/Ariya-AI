@@ -47,9 +47,15 @@ class AriyaSpeechManager(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var isTtsReady = false
     private var currentActiveCallback: ((String) -> Unit)? = null
+    private var lastQueuedUtteranceId: String? = null
+    private var onSpeechCycleComplete: (() -> Unit)? = null
 
     init {
         initTts()
+    }
+
+    fun setOnSpeechCycleComplete(listener: (() -> Unit)?) {
+        onSpeechCycleComplete = listener
     }
 
     private fun initTts() {
@@ -63,12 +69,17 @@ class AriyaSpeechManager(private val context: Context) {
                         }
 
                         override fun onDone(utteranceId: String?) {
-                            _isSpeaking.value = false
+                            if (utteranceId == null || utteranceId == lastQueuedUtteranceId) {
+                                _isSpeaking.value = false
+                                onSpeechCycleComplete?.invoke()
+                            }
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            _isSpeaking.value = false
+                            if (utteranceId == null || utteranceId == lastQueuedUtteranceId) {
+                                _isSpeaking.value = false
+                            }
                         }
                     })
                 }
@@ -222,10 +233,13 @@ class AriyaSpeechManager(private val context: Context) {
         engine.setPitch((persona.pitch * pitchMultiplier).coerceIn(0.6f, 1.6f))
         engine.setSpeechRate((persona.speechRate * speedMultiplier).coerceIn(0.6f, 1.7f))
         val cleanText = text.replace("**", "").replace("#", "").replace("`", "").take(3800)
-        engine.speak(cleanText, queueMode, null, "ariya_${System.nanoTime()}")
+        val utteranceId = "ariya_${System.nanoTime()}"
+        lastQueuedUtteranceId = utteranceId
+        engine.speak(cleanText, queueMode, null, utteranceId)
     }
 
     fun stopSpeaking() {
+        lastQueuedUtteranceId = null
         runCatching { tts?.stop() }
         _isSpeaking.value = false
     }

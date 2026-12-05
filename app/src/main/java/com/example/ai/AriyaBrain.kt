@@ -4,10 +4,14 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.MemoryEntity
+import com.example.model.AiModelProfile
 import com.example.model.AppLanguage
 import com.example.model.AriyaCommandIntent
 import com.example.model.AriyaModuleId
 import com.example.model.CommandIntentType
+import com.example.model.ContentLengthOption
+import com.example.model.ContentToneOption
+import com.example.model.ContentTypeOption
 import com.example.model.TranslationResult
 import com.example.model.VoicePersona
 import com.google.firebase.Firebase
@@ -211,6 +215,8 @@ class AriyaBrain(
         val moduleDirective = when (moduleId) {
             AriyaModuleId.CHAT_AI -> "You are ARIYA AI, a helpful personal AI assistant."
             AriyaModuleId.VOICE_AI -> "You are ARIYA AI in Voice Assistant mode (${voicePersona?.englishName ?: "Maya"}). ${voicePersona?.stylePrompt.orEmpty()} Keep responses conversational and concise (2-4 sentences unless asked for detail)."
+            AriyaModuleId.CONTENT_GENERATOR -> "You are ARIYA AI's Content Studio Specialist. Produce polished captions, hashtags, messages, summaries, and creative posts ready for review."
+            AriyaModuleId.MULTI_APP_WORKFLOW -> "You are ARIYA AI's Multi-App Workflow Copilot. Create clear captions, hashtags, and structured messages ready for user confirmation."
             AriyaModuleId.TRANSLATION_AI -> "You are ARIYA AI's Arabic-Bengali Translator. Include original phrase, translation, Bengali pronunciation, and simple context."
             AriyaModuleId.CAMERA_AI -> "You are ARIYA AI's Vision Assistant. Describe and explain the image clearly in ${language.englishName} (default Bengali), translating any Arabic text found."
             AriyaModuleId.SCREEN_INTELLIGENCE -> "You are ARIYA AI's Screen Understanding Assistant. Explain what is currently visible on the user's Android screen in simple Bengali, translate any Arabic text if present, and suggest helpful safe next steps."
@@ -329,6 +335,17 @@ class AriyaBrain(
             )
         }
 
+        // Gallery quick open
+        if ("গ্যালারি খোলো" in text || "open gallery" in lower) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.OPEN_APP,
+                targetName = "gallery",
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = "গ্যালারি খুলছি।"
+            )
+        }
+
         // Camera AI quick launch
         if (("ক্যামেরা" in text && ("ai" in lower || "এআই" in text || "ছবি বুঝিয়ে" in text)) ||
             "camera ai" in lower
@@ -338,6 +355,17 @@ class AriyaBrain(
                 rawCommand = text,
                 requiresConfirmation = false,
                 summaryBn = "ক্যামেরা AI খুলছি।"
+            )
+        }
+
+        // Translator quick launch
+        if ("অনুবাদ" in text || "translate" in lower) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.TRANSLATION,
+                targetName = text,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = "আরবি-বাংলা অনুবাদক খুলছি।"
             )
         }
 
@@ -414,6 +442,23 @@ class AriyaBrain(
         }
     }
 
+    private fun resolveModels(
+        profile: AiModelProfile,
+        sysPrompt: String
+    ): Pair<GenerativeModel, GenerativeModel> {
+        val primary = if (profile == AiModelProfile.FAST) {
+            createModel(modelConfig.fallbackModelName, modelConfig.fallbackThinkingLevel, sysPrompt)
+        } else {
+            createModel(modelConfig.primaryModelName, modelConfig.primaryThinkingLevel, sysPrompt)
+        }
+        val fallback = if (profile == AiModelProfile.FAST) {
+            createModel(modelConfig.primaryModelName, modelConfig.primaryThinkingLevel, sysPrompt)
+        } else {
+            createModel(modelConfig.fallbackModelName, modelConfig.fallbackThinkingLevel, sysPrompt)
+        }
+        return primary to fallback
+    }
+
     fun streamChatReply(
         userMessage: String,
         historyMessages: List<ChatMessageEntity>,
@@ -421,11 +466,11 @@ class AriyaBrain(
         language: AppLanguage,
         voicePersona: VoicePersona? = null,
         memories: List<MemoryEntity> = emptyList(),
-        userName: String = "বন্ধু"
+        userName: String = "বন্ধু",
+        modelProfile: AiModelProfile = AiModelProfile.BALANCED
     ): Flow<StreamChunkEvent> = flow {
         val sysPrompt = buildSystemInstruction(moduleId, language, voicePersona, memories, userName)
-        val primary = createModel(modelConfig.primaryModelName, modelConfig.primaryThinkingLevel, sysPrompt)
-        val fallback = createModel(modelConfig.fallbackModelName, modelConfig.fallbackThinkingLevel, sysPrompt)
+        val (primary, fallback) = resolveModels(modelProfile, sysPrompt)
 
         val sdkHistory: List<Content> = historyMessages
             .filter { !it.isError && it.text.isNotBlank() }
@@ -451,6 +496,59 @@ class AriyaBrain(
 
         if (finalText.isBlank()) {
             throw IllegalStateException("AI returned an empty response. Please try again.")
+        }
+        emit(StreamChunkEvent.Completed(finalText))
+    }
+
+    fun streamContentGeneration(
+        contentType: ContentTypeOption,
+        topicOrInput: String,
+        targetLanguage: AppLanguage,
+        tone: ContentToneOption,
+        length: ContentLengthOption,
+        styleNote: String = "",
+        modelProfile: AiModelProfile = AiModelProfile.BALANCED,
+        userName: String = "বন্ধু"
+    ): Flow<StreamChunkEvent> = flow {
+        val sysPrompt = buildSystemInstruction(
+            moduleId = AriyaModuleId.CONTENT_GENERATOR,
+            language = targetLanguage,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = userName
+        )
+        val (primary, fallback) = resolveModels(modelProfile, sysPrompt)
+        val prompt = buildString {
+            appendLine("Task: Generate ${contentType.labelEn}.")
+            appendLine("Target language: ${targetLanguage.englishName} (${targetLanguage.nativeName}).")
+            appendLine("Tone: ${tone.directiveEn}.")
+            appendLine("Length: ${length.directiveEn}.")
+            if (styleNote.isNotBlank()) {
+                appendLine("Additional style preference: $styleNote.")
+            }
+            appendLine("Topic / Source text:")
+            appendLine(topicOrInput.trim())
+            if (contentType == ContentTypeOption.SOCIAL_CAPTION) {
+                appendLine("Include a catchy caption followed by 5-8 relevant hashtags.")
+            } else if (contentType == ContentTypeOption.ARABIC_EXPLANATION) {
+                appendLine("Provide the Arabic/Bengali meaning, easy pronunciation in Bengali, and practical context.")
+            }
+        }
+
+        val finalText = runWithFallback(primary, fallback) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    emit(StreamChunkEvent.Delta(buffer.toString()))
+                }
+            }
+            buffer.toString()
+        }
+
+        if (finalText.isBlank()) {
+            throw IllegalStateException("Content generation returned empty output.")
         }
         emit(StreamChunkEvent.Completed(finalText))
     }

@@ -20,8 +20,12 @@ import com.example.service.AriyaScreenCaptureService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -63,7 +67,55 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     private val _voiceHistory = MutableStateFlow<List<ChatMessageEntity>>(emptyList())
     val voiceHistory: StateFlow<List<ChatMessageEntity>> = _voiceHistory.asStateFlow()
 
+    private val _isVoiceScreenActive = MutableStateFlow(false)
+    private val _restartListeningSignal = MutableSharedFlow<AppLanguage>(extraBufferCapacity = 1)
+    val restartListeningSignal: SharedFlow<AppLanguage> = _restartListeningSignal.asSharedFlow()
+
     private var activeVoiceJob: Job? = null
+    private var userInterrupted = false
+
+    init {
+        speechManager.setOnSpeechCycleComplete {
+            viewModelScope.launch {
+                val prefs = container.preferencesRepository.preferences.first()
+                if (prefs.continuousVoiceMode &&
+                    prefs.micFeatureEnabled &&
+                    _autoSpeakReplies.value &&
+                    _isVoiceScreenActive.value &&
+                    !userInterrupted &&
+                    activeVoiceJob?.isActive != true
+                ) {
+                    delay(450)
+                    if (_isVoiceScreenActive.value &&
+                        !userInterrupted &&
+                        !speechManager.isSpeaking.value &&
+                        !speechManager.isListening.value
+                    ) {
+                        _restartListeningSignal.tryEmit(prefs.language)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        speechManager.setOnSpeechCycleComplete(null)
+        super.onCleared()
+    }
+
+    fun setVoiceScreenActive(active: Boolean) {
+        _isVoiceScreenActive.value = active
+        if (!active) {
+            userInterrupted = true
+            speechManager.stopListening()
+        }
+    }
+
+    fun setContinuousVoiceMode(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setContinuousVoiceMode(enabled)
+        }
+    }
 
     fun setAutoSpeak(enabled: Boolean) {
         _autoSpeakReplies.value = enabled
@@ -91,6 +143,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun interruptResponse() {
+        userInterrupted = true
         activeVoiceJob?.cancel()
         activeVoiceJob = null
         speechManager.interruptAll()
@@ -103,6 +156,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         val prompt = queryText.trim()
         if (prompt.isEmpty()) return
 
+        userInterrupted = false
         activeVoiceJob?.cancel()
         speechManager.stopSpeaking()
 
@@ -161,22 +215,20 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                 streamConversationalReply(prompt, prefs)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Voice AI timed out", e)
-                _uiState.value = VoiceUiState.Error(
-                    message = when (prefs.language) {
-                        AppLanguage.BENGALI -> "উত্তর আসতে সময় বেশি লাগছে। আবার বলুন।"
-                        AppLanguage.ARABIC -> "انتهت مهلة الطلب. حاول مرة أخرى."
-                        AppLanguage.ENGLISH -> "Voice request timed out. Please try again."
-                    },
-                    lastPrompt = prompt
-                )
+                val msg = when (prefs.language) {
+                    AppLanguage.BENGALI -> "উত্তর আসতে সময় বেশি লাগছে। আবার বলুন।"
+                    AppLanguage.ARABIC -> "انتهت مهلة الطلب. حاول مرة أخرى."
+                    AppLanguage.ENGLISH -> "Voice request timed out. Please try again."
+                }
+                container.securityLogRepository.log("ERROR", "ভয়েস AI টাইমআউট", msg)
+                _uiState.value = VoiceUiState.Error(message = msg, lastPrompt = prompt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Voice AI failed", e)
-                _uiState.value = VoiceUiState.Error(
-                    container.ariyaBrain.formatUserFriendlyError(e, prefs.language),
-                    prompt
-                )
+                val friendly = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
+                container.securityLogRepository.log("ERROR", "ভয়েস AI ত্রুটি", friendly)
+                _uiState.value = VoiceUiState.Error(friendly, prompt)
             }
         }
     }
@@ -198,7 +250,8 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
             language = prefs.language,
             voicePersona = prefs.voicePersona,
             memories = memories,
-            userName = prefs.userName
+            userName = prefs.userName,
+            modelProfile = prefs.aiModelProfile
         ).collect { event ->
             when (event) {
                 is StreamChunkEvent.Delta -> {

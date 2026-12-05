@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,8 @@ fun VoiceScreen(
     viewModel: VoiceViewModel,
     onLanguageChange: (AppLanguage) -> Unit,
     onNavigate: (String) -> Unit,
+    autoListenOnEntry: Boolean = false,
+    onConsumeAutoListen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -101,6 +104,13 @@ fun VoiceScreen(
 
     var showMicRationale by remember { mutableStateOf(false) }
     var textFallback by remember { mutableStateOf("") }
+
+    DisposableEffect(Unit) {
+        viewModel.setVoiceScreenActive(true)
+        onDispose {
+            viewModel.setVoiceScreenActive(false)
+        }
+    }
 
     LaunchedEffect(pendingRoute) {
         val route = pendingRoute
@@ -154,6 +164,27 @@ fun VoiceScreen(
         }
     }
 
+    LaunchedEffect(autoListenOnEntry) {
+        if (autoListenOnEntry) {
+            onConsumeAutoListen()
+            handleMicTap()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.restartListeningSignal.collect { lang ->
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm && !viewModel.speechManager.isListening.value && !viewModel.speechManager.isSpeaking.value) {
+                viewModel.speechManager.startListening(lang) { spokenText ->
+                    viewModel.submitVoiceQuery(spokenText)
+                }
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -161,7 +192,7 @@ fun VoiceScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "Voice AI V2.0 • ${preferences.voicePersona.bengaliName}",
+            title = "Voice AI V3.0 • ${preferences.voicePersona.bengaliName}",
             subtitle = "${preferences.voicePersona.subtitleBn} • ${preferences.controlMode.labelBn}",
             actions = {
                 if (history.isNotEmpty()) {
@@ -313,11 +344,30 @@ fun VoiceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("উত্তর মুখে শোনান (Streaming TTS)", style = MaterialTheme.typography.bodySmall)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("উত্তর মুখে শোনান (বাক্য-ভিত্তিক TTS)", style = MaterialTheme.typography.bodySmall)
+                                Text("প্রথম বাক্য তৈরি হলেই কথা বলা শুরু করে", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             Switch(
                                 checked = autoSpeak,
                                 onCheckedChange = { viewModel.setAutoSpeak(it) },
                                 modifier = Modifier.testTag("voice_auto_speak_switch")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("ধারাবাহিক কথোপকথন (Continuous Mode)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text("উত্তর বলা শেষে স্বয়ংক্রিয়ভাবে আবার শুনবে (শুধু এই স্ক্রিনে)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = preferences.continuousVoiceMode,
+                                onCheckedChange = { viewModel.setContinuousVoiceMode(it) },
+                                modifier = Modifier.testTag("voice_continuous_mode_switch")
                             )
                         }
 

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +18,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
@@ -37,17 +44,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.preferences.UserPreferences
 import com.example.domain.LocalizedStrings
 import com.example.domain.PrayerTimeCalculator
+import com.example.model.AiModelProfile
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.ControlMode
 import com.example.model.VoicePersona
+import com.example.service.AriyaFloatingBubbleService
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
@@ -62,15 +73,19 @@ fun SettingsScreen(
     onSetVoicePersona: (VoicePersona) -> Unit,
     onSetVoiceTuning: (Float, Float) -> Unit,
     onSetControlMode: (ControlMode) -> Unit,
+    onSetAiModelProfile: (AiModelProfile) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetMemoryEnabled: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetFloatingBubbleEnabled: (Boolean) -> Unit,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalizedStrings.forLanguage(preferences.language)
     var nameDraft by remember(preferences.userName) { mutableStateOf(preferences.userName) }
     val city = PrayerTimeCalculator.cityById(preferences.prayerCityId)
+    val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -224,6 +239,92 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            // AI Model Profile Selection (Balanced vs Fast)
+            item {
+                FuturisticCard {
+                    Text("AI মডেল প্রোফাইল (ARIYA Brain V3.0)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AiModelProfile.entries.forEach { profile ->
+                            FilterChip(
+                                selected = profile == preferences.aiModelProfile,
+                                onClick = { onSetAiModelProfile(profile) },
+                                label = { Text(if (profile == AiModelProfile.BALANCED) "Balanced Pro" else "Fast Lite") },
+                                modifier = Modifier.testTag("settings_ai_profile_${profile.id}")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${preferences.aiModelProfile.titleBn} — ${preferences.aiModelProfile.subtitleBn}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Floating Bubble Overlay + Automation Tools
+            item {
+                FuturisticCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("ফ্লোটিং অ্যাসিস্ট্যান্ট বাবল", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("অন্য অ্যাপের ওপর ছোট ভাসমান শর্টকাট আইকন (ওভারলে অনুমতি প্রয়োজন)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = isBubbleRunning,
+                            onCheckedChange = { enable ->
+                                if (!enable) {
+                                    AriyaFloatingBubbleService.stop(context)
+                                    onSetFloatingBubbleEnabled(false)
+                                } else if (Settings.canDrawOverlays(context)) {
+                                    val started = AriyaFloatingBubbleService.start(context)
+                                    onSetFloatingBubbleEnabled(started)
+                                } else {
+                                    val intent = Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:${context.packageName}")
+                                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_floating_bubble_switch")
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onNavigate(AriyaRoutes.CONTENT_GENERATOR) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("স্টুডিও")
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigate(AriyaRoutes.MULTI_APP_WORKFLOW) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.AccountTree, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("ওয়ার্কফ্লো")
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigate(AriyaRoutes.CUSTOM_SHORTCUTS) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.Bolt, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("শর্টকাট")
+                        }
+                    }
                 }
             }
 

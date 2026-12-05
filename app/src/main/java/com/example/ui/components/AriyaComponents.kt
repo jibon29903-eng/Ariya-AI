@@ -178,24 +178,31 @@ fun FuturisticCard(
     val borderBrush = if (accentBorder) {
         Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
             )
         )
     } else {
         Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.72f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
             )
         )
     }
 
-    val colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    val glassBrush = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (accentBorder) 0.78f else 0.68f),
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+        )
     )
-    val shape = RoundedCornerShape(20.dp)
-    val border = BorderStroke(1.dp, borderBrush)
+
+    val colors = CardDefaults.cardColors(
+        containerColor = Color.Transparent
+    )
+    val shape = RoundedCornerShape(22.dp)
+    val border = BorderStroke(if (accentBorder) 1.25.dp else 1.dp, borderBrush)
 
     if (onClick != null) {
         Card(
@@ -205,7 +212,12 @@ fun FuturisticCard(
             colors = colors,
             border = border
         ) {
-            Column(modifier = Modifier.padding(16.dp), content = content)
+            Column(
+                modifier = Modifier
+                    .background(glassBrush)
+                    .padding(16.dp),
+                content = content
+            )
         }
     } else {
         Card(
@@ -214,7 +226,12 @@ fun FuturisticCard(
             colors = colors,
             border = border
         ) {
-            Column(modifier = Modifier.padding(16.dp), content = content)
+            Column(
+                modifier = Modifier
+                    .background(glassBrush)
+                    .padding(16.dp),
+                content = content
+            )
         }
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,6 +91,8 @@ fun ScreenIntelligenceScreen(
     val analysisError by viewModel.analysisError.collectAsStateWithLifecycle()
     val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val pendingConfirmation by viewModel.pendingConfirmation.collectAsStateWithLifecycle()
+    val liveGuideEnabled by viewModel.liveGuideEnabled.collectAsStateWithLifecycle()
+    val liveCountdownSec by viewModel.liveCountdownSec.collectAsStateWithLifecycle()
 
     var screenQuestion by remember { mutableStateOf("") }
     var textEntryTarget by remember { mutableStateOf("") }
@@ -287,6 +290,28 @@ fun ScreenIntelligenceScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("আরবি অনুবাদ")
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("লাইভ স্ক্রিন গাইড (৭ সেকেন্ড অটো-রিফ্রেশ)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (liveGuideEnabled) "পরবর্তী বিশ্লেষণ: ${liveCountdownSec}s (শুধু স্ক্রিন বদলালে)" else "স্ক্রিন পরিবর্তন হলে নিজেই বাংলা ব্যাখ্যা আপডেট করবে",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (liveGuideEnabled) EmeraldSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = liveGuideEnabled,
+                            enabled = isSharing,
+                            onCheckedChange = { viewModel.toggleLiveGuide(it) },
+                            modifier = Modifier.testTag("screen_live_guide_switch")
+                        )
                     }
                 }
             }

@@ -1,23 +1,37 @@
 package com.example.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -25,14 +39,23 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,16 +72,21 @@ import androidx.navigation.navArgument
 import com.example.di.AppContainer
 import com.example.domain.LocalizedStrings
 import com.example.model.AriyaModuleId
+import com.example.ui.components.AriyaOrbAvatar
+import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ModuleDisabledCard
 import com.example.ui.navigation.AriyaRoutes
 import com.example.ui.screens.AssistantStudioScreen
 import com.example.ui.screens.CameraAiScreen
 import com.example.ui.screens.ChatScreen
+import com.example.ui.screens.ContentGeneratorScreen
+import com.example.ui.screens.CustomShortcutsScreen
 import com.example.ui.screens.ExpenseManagerScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MemoryScreen
 import com.example.ui.screens.MobileControlScreen
 import com.example.ui.screens.ModulesHubScreen
+import com.example.ui.screens.MultiAppWorkflowScreen
 import com.example.ui.screens.PermissionsDashboardScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.PluginsScreen
@@ -69,8 +97,10 @@ import com.example.ui.screens.TradingGuardScreen
 import com.example.ui.screens.TranslatorScreen
 import com.example.ui.screens.VoiceScreen
 import com.example.ui.theme.AriyaTheme
+import com.example.ui.viewmodel.AutomationViewModel
 import com.example.ui.viewmodel.CameraAiViewModel
 import com.example.ui.viewmodel.ChatViewModel
+import com.example.ui.viewmodel.ContentGeneratorViewModel
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MemoryViewModel
@@ -82,6 +112,13 @@ import com.example.ui.viewmodel.TradingGuardViewModel
 import com.example.ui.viewmodel.TranslatorViewModel
 import com.example.ui.viewmodel.VoiceViewModel
 
+data class FloatingLaunchPayload(
+    val route: String? = null,
+    val autoListen: Boolean = false,
+    val quickCommand: String? = null,
+    val nonce: Long = 0L
+)
+
 private data class BottomNavTab(
     val route: String,
     val label: String,
@@ -90,10 +127,16 @@ private data class BottomNavTab(
 )
 
 @Composable
-fun AriyaApp(container: AppContainer) {
+fun AriyaApp(
+    container: AppContainer,
+    launchPayload: FloatingLaunchPayload? = null,
+    onConsumeLaunchPayload: () -> Unit = {}
+) {
     val mainViewModel: MainViewModel = viewModel(factory = MainViewModel.Factory(container))
     val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.Factory(container))
     val voiceViewModel: VoiceViewModel = viewModel(factory = VoiceViewModel.Factory(container))
+    val contentGeneratorViewModel: ContentGeneratorViewModel = viewModel(factory = ContentGeneratorViewModel.Factory(container))
+    val automationViewModel: AutomationViewModel = viewModel(factory = AutomationViewModel.Factory(container))
     val translatorViewModel: TranslatorViewModel = viewModel(factory = TranslatorViewModel.Factory(container))
     val cameraAiViewModel: CameraAiViewModel = viewModel(factory = CameraAiViewModel.Factory(container))
     val memoryViewModel: MemoryViewModel = viewModel(factory = MemoryViewModel.Factory(container))
@@ -114,6 +157,9 @@ fun AriyaApp(container: AppContainer) {
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
 
+    var isUnlocked by remember { mutableStateOf(false) }
+    var voiceAutoListenPending by remember { mutableStateOf(false) }
+
     val topLevelTabs = listOf(
         BottomNavTab(AriyaRoutes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home),
         BottomNavTab(AriyaRoutes.CHAT, strings.navChat, Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline),
@@ -121,6 +167,11 @@ fun AriyaApp(container: AppContainer) {
         BottomNavTab(AriyaRoutes.HUB, strings.navHub, Icons.Filled.Apps, Icons.Outlined.Apps),
         BottomNavTab(AriyaRoutes.SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings)
     )
+    val wideRailTabs = topLevelTabs + listOf(
+        BottomNavTab(AriyaRoutes.SCREEN_INTELLIGENCE, "স্ক্রিন", Icons.Filled.Visibility, Icons.Outlined.Visibility),
+        BottomNavTab(AriyaRoutes.MEMORY, "মেমোরি", Icons.Filled.Memory, Icons.Outlined.Memory)
+    )
+
     val showTopLevelNav = currentRoute in topLevelTabs.map { it.route }
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 720
 
@@ -134,6 +185,27 @@ fun AriyaApp(container: AppContainer) {
         }
     }
 
+    LaunchedEffect(launchPayload?.nonce) {
+        val payload = launchPayload ?: return@LaunchedEffect
+        onConsumeLaunchPayload()
+        if (payload.autoListen) {
+            voiceAutoListenPending = true
+        }
+        val cmd = payload.quickCommand
+        if (!cmd.isNullOrBlank()) {
+            chatViewModel.startNewSession(AriyaModuleId.CHAT_AI)
+            chatViewModel.sendMessage(cmd)
+        }
+        val target = payload.route
+        if (!target.isNullOrBlank()) {
+            if (target in topLevelTabs.map { it.route }) {
+                navigateTopLevel(target)
+            } else {
+                navController.navigate(target) { launchSingleTop = true }
+            }
+        }
+    }
+
     fun openModule(moduleId: AriyaModuleId) {
         when (moduleId) {
             AriyaModuleId.CHAT_AI -> {
@@ -141,6 +213,10 @@ fun AriyaApp(container: AppContainer) {
                 navigateTopLevel(AriyaRoutes.CHAT)
             }
             AriyaModuleId.VOICE_AI -> navigateTopLevel(AriyaRoutes.VOICE)
+            AriyaModuleId.CONTENT_GENERATOR -> navController.navigate(AriyaRoutes.CONTENT_GENERATOR)
+            AriyaModuleId.MULTI_APP_WORKFLOW -> navController.navigate(AriyaRoutes.MULTI_APP_WORKFLOW)
+            AriyaModuleId.CUSTOM_SHORTCUTS -> navController.navigate(AriyaRoutes.CUSTOM_SHORTCUTS)
+            AriyaModuleId.FLOATING_BUBBLE -> navController.navigate(AriyaRoutes.PERMISSIONS_DASHBOARD)
             AriyaModuleId.MOBILE_CONTROL -> navController.navigate(AriyaRoutes.MOBILE_CONTROL)
             AriyaModuleId.SCREEN_INTELLIGENCE -> navController.navigate(AriyaRoutes.SCREEN_INTELLIGENCE)
             AriyaModuleId.PERMISSION_DASHBOARD -> navController.navigate(AriyaRoutes.PERMISSIONS_DASHBOARD)
@@ -160,6 +236,18 @@ fun AriyaApp(container: AppContainer) {
     }
 
     AriyaTheme(themeMode = preferences.themeMode) {
+        val lockRequired = preferences.appLockEnabled && mainViewModel.hasAppLockPin() && !isUnlocked
+        if (lockRequired) {
+            AppLockGateScreen(
+                onVerifyPin = { pin ->
+                    val ok = mainViewModel.verifyAppLockPin(pin)
+                    if (ok) isUnlocked = true
+                    ok
+                }
+            )
+            return@AriyaTheme
+        }
+
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.background,
@@ -208,11 +296,17 @@ fun AriyaApp(container: AppContainer) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface
                     ) {
-                        topLevelTabs.forEach { tab ->
+                        wideRailTabs.forEach { tab ->
                             val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { navigateTopLevel(tab.route) },
+                                onClick = {
+                                    if (tab.route in topLevelTabs.map { it.route }) {
+                                        navigateTopLevel(tab.route)
+                                    } else {
+                                        navController.navigate(tab.route) { launchSingleTop = true }
+                                    }
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -233,6 +327,8 @@ fun AriyaApp(container: AppContainer) {
                     mainViewModel = mainViewModel,
                     chatViewModel = chatViewModel,
                     voiceViewModel = voiceViewModel,
+                    contentGeneratorViewModel = contentGeneratorViewModel,
+                    automationViewModel = automationViewModel,
                     translatorViewModel = translatorViewModel,
                     cameraAiViewModel = cameraAiViewModel,
                     memoryViewModel = memoryViewModel,
@@ -243,10 +339,81 @@ fun AriyaApp(container: AppContainer) {
                     mobileControlViewModel = mobileControlViewModel,
                     screenIntelligenceViewModel = screenIntelligenceViewModel,
                     actionEngine = container.androidActionEngine,
+                    voiceAutoListenPending = voiceAutoListenPending,
+                    onConsumeVoiceAutoListen = { voiceAutoListenPending = false },
                     onNavigateTopLevel = ::navigateTopLevel,
                     onOpenModule = ::openModule,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLockGateScreen(
+    onVerifyPin: (String) -> Boolean
+) {
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        FuturisticCard(
+            accentBorder = true,
+            modifier = Modifier.widthIn(max = 420.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AriyaOrbAvatar(size = 96.dp, isActive = false, statusLabel = "ARIYA সুরক্ষিত")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Text("অ্যাপ লক চালু আছে", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "ARIYA AI ব্যবহার করতে আপনার পিন দিন।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { input ->
+                        pinInput = input.filter { it.isDigit() }.take(8)
+                        pinError = null
+                    },
+                    label = { Text("পিন লিখুন") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("applock_pin_input")
+                )
+                if (!pinError.isNullOrBlank()) {
+                    Text(pinError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(
+                    onClick = {
+                        if (!onVerifyPin(pinInput)) {
+                            pinError = "ভুল পিন! আবার চেষ্টা করুন।"
+                        }
+                    },
+                    enabled = pinInput.length >= 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("applock_unlock_button")
+                ) {
+                    Text("আনলক করুন")
+                }
             }
         }
     }
@@ -261,6 +428,8 @@ private fun AriyaNavHost(
     mainViewModel: MainViewModel,
     chatViewModel: ChatViewModel,
     voiceViewModel: VoiceViewModel,
+    contentGeneratorViewModel: ContentGeneratorViewModel,
+    automationViewModel: AutomationViewModel,
     translatorViewModel: TranslatorViewModel,
     cameraAiViewModel: CameraAiViewModel,
     memoryViewModel: MemoryViewModel,
@@ -271,6 +440,8 @@ private fun AriyaNavHost(
     mobileControlViewModel: MobileControlViewModel,
     screenIntelligenceViewModel: ScreenIntelligenceViewModel,
     actionEngine: com.example.domain.AndroidActionEngine,
+    voiceAutoListenPending: Boolean,
+    onConsumeVoiceAutoListen: () -> Unit,
     onNavigateTopLevel: (String) -> Unit,
     onOpenModule: (AriyaModuleId) -> Unit,
     modifier: Modifier = Modifier
@@ -300,7 +471,12 @@ private fun AriyaNavHost(
                         navController.navigate(route)
                     }
                 },
-                onOpenModule = onOpenModule
+                onOpenModule = onOpenModule,
+                onOpenSession = { sessionId, moduleIdStr ->
+                    chatViewModel.selectSession(sessionId, AriyaModuleId.fromId(moduleIdStr))
+                    onNavigateTopLevel(AriyaRoutes.CHAT)
+                },
+                onFloatingToggle = mainViewModel::setFloatingBubbleEnabled
             )
         }
 
@@ -344,7 +520,9 @@ private fun AriyaNavHost(
                         } else {
                             navController.navigate(route)
                         }
-                    }
+                    },
+                    autoListenOnEntry = voiceAutoListenPending,
+                    onConsumeAutoListen = onConsumeVoiceAutoListen
                 )
             } else {
                 DisabledPluginScreen(
@@ -370,11 +548,62 @@ private fun AriyaNavHost(
                 onSetVoicePersona = mainViewModel::setVoicePersona,
                 onSetVoiceTuning = mainViewModel::setVoiceTuning,
                 onSetControlMode = mainViewModel::setControlMode,
+                onSetAiModelProfile = mainViewModel::setAiModelProfile,
                 onSetThemeMode = mainViewModel::setThemeMode,
                 onSetMemoryEnabled = mainViewModel::setMemoryEnabled,
                 onSetNotificationsEnabled = mainViewModel::setNotificationsEnabled,
+                onSetFloatingBubbleEnabled = mainViewModel::setFloatingBubbleEnabled,
                 onNavigate = { navController.navigate(it) }
             )
+        }
+
+        composable(AriyaRoutes.CONTENT_GENERATOR) {
+            if (isEnabled(AriyaModuleId.CONTENT_GENERATOR)) {
+                ContentGeneratorScreen(
+                    viewModel = contentGeneratorViewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                DisabledPluginScreen(
+                    title = AriyaModuleId.CONTENT_GENERATOR.titleBn,
+                    onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
+                )
+            }
+        }
+
+        composable(AriyaRoutes.MULTI_APP_WORKFLOW) {
+            if (isEnabled(AriyaModuleId.MULTI_APP_WORKFLOW)) {
+                MultiAppWorkflowScreen(
+                    viewModel = automationViewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                DisabledPluginScreen(
+                    title = AriyaModuleId.MULTI_APP_WORKFLOW.titleBn,
+                    onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
+                )
+            }
+        }
+
+        composable(AriyaRoutes.CUSTOM_SHORTCUTS) {
+            if (isEnabled(AriyaModuleId.CUSTOM_SHORTCUTS)) {
+                CustomShortcutsScreen(
+                    viewModel = automationViewModel,
+                    onNavigate = { route ->
+                        if (route in listOf(AriyaRoutes.HOME, AriyaRoutes.CHAT, AriyaRoutes.VOICE, AriyaRoutes.HUB, AriyaRoutes.SETTINGS)) {
+                            onNavigateTopLevel(route)
+                        } else {
+                            navController.navigate(route)
+                        }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                DisabledPluginScreen(
+                    title = AriyaModuleId.CUSTOM_SHORTCUTS.titleBn,
+                    onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
+                )
+            }
         }
 
         composable(AriyaRoutes.MOBILE_CONTROL) {

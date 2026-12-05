@@ -100,10 +100,58 @@ class SecureVault(private val context: Context) {
         }.getOrNull()
     }
 
+    fun setAppLockPin(pin: String): Boolean {
+        val clean = pin.trim()
+        if (clean.length < 4 || !clean.all { it.isDigit() }) return false
+        val hash = sha256("ariya_pin_salt_v3:$clean")
+        return runCatching {
+            putEncryptedString(KEY_APP_LOCK_HASH, hash)
+            true
+        }.getOrElse {
+            // Fallback to hashed preference if KeyStore is unavailable in test/emulator environment
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_APP_LOCK_FALLBACK_HASH, hash)
+                .apply()
+            true
+        }
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        val clean = pin.trim()
+        if (clean.isEmpty()) return false
+        val expectedHash = runCatching { getDecryptedString(KEY_APP_LOCK_HASH) }.getOrNull()
+            ?: context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_APP_LOCK_FALLBACK_HASH, null)
+            ?: return false
+        val candidateHash = sha256("ariya_pin_salt_v3:$clean")
+        return candidateHash == expectedHash
+    }
+
+    fun hasAppLockPin(): Boolean {
+        val encrypted = runCatching { getDecryptedString(KEY_APP_LOCK_HASH) }.getOrNull()
+        val fallback = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_APP_LOCK_FALLBACK_HASH, null)
+        return !encrypted.isNullOrBlank() || !fallback.isNullOrBlank()
+    }
+
+    private fun sha256(input: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     fun clearAll() {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .clear()
             .apply()
     }
+
+    private object VaultKeys {
+        const val HASH = "app_lock_pin_hash"
+    }
 }
+
+private const val KEY_APP_LOCK_HASH = "app_lock_pin_hash"
+private const val KEY_APP_LOCK_FALLBACK_HASH = "app_lock_pin_hash_fallback"

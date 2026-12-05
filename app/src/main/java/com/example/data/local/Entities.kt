@@ -89,3 +89,25 @@ data class PluginStateEntity(
     val permissionApproved: Boolean,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "custom_shortcuts")
+data class CustomShortcutEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val commandText: String,
+    val moduleId: String = "mobile_control",
+    val isEnabled: Boolean = true,
+    val requiresConfirmation: Boolean = true,
+    val usageCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "security_audit_logs")
+data class SecurityAuditLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val category: String, // "PERMISSION", "ACTION", "ERROR", "LOCK"
+    val titleBn: String,
+    val detailBn: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
