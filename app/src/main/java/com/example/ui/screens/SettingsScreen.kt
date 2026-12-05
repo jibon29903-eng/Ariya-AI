@@ -62,7 +62,9 @@ import com.example.service.AriyaFloatingBubbleService
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.ariyaBackground
 import com.example.ui.navigation.AriyaRoutes
+import com.example.ui.theme.AriyaTheme
 import java.util.Locale
 
 @Composable
@@ -90,7 +92,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .ariyaBackground(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
@@ -103,16 +105,16 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Profile Section
             item {
-                FuturisticCard(accentBorder = true) {
+                FuturisticCard(accentBorder = true, cornerRadius = 26.dp) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        AriyaOrbAvatar(size = 64.dp)
+                        AriyaOrbAvatar(size = 76.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.profileTitle,
@@ -122,7 +124,7 @@ fun SettingsScreen(
                             Text(
                                 text = "শহর: ${city.nameBn} • কণ্ঠ: ${preferences.voicePersona.bengaliName}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = AriyaTheme.colors.goldLight
                             )
                         }
                     }
@@ -245,7 +247,7 @@ fun SettingsScreen(
             // AI Model Profile Selection (Balanced vs Fast)
             item {
                 FuturisticCard {
-                    Text("AI মডেল প্রোফাইল (ARIYA Brain V3.0)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("AI মডেল প্রোফাইল (ARIYA Brain V3.1)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AiModelProfile.entries.forEach { profile ->

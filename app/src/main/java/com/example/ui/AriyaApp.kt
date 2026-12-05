@@ -1,19 +1,23 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
@@ -34,14 +38,15 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -73,6 +81,7 @@ import com.example.di.AppContainer
 import com.example.domain.LocalizedStrings
 import com.example.model.AriyaModuleId
 import com.example.ui.components.AriyaOrbAvatar
+import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ModuleDisabledCard
 import com.example.ui.navigation.AriyaRoutes
@@ -236,6 +245,7 @@ fun AriyaApp(
     }
 
     AriyaTheme(themeMode = preferences.themeMode) {
+        val extended = AriyaTheme.colors
         val lockRequired = preferences.appLockEnabled && mainViewModel.hasAppLockPin() && !isUnlocked
         if (lockRequired) {
             AppLockGateScreen(
@@ -253,37 +263,13 @@ fun AriyaApp(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (showTopLevelNav && !isWideScreen) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        topLevelTabs.forEach { tab ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(tab.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.secondary,
-                                    selectedTextColor = MaterialTheme.colorScheme.secondary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                                ),
-                                modifier = Modifier.testTag("bottom_nav_${tab.route}")
-                            )
-                        }
-                    }
+                    FloatingPillBottomBar(
+                        tabs = topLevelTabs,
+                        isSelected = { tab ->
+                            currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                        },
+                        onSelectTab = { tab -> navigateTopLevel(tab.route) }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -294,7 +280,7 @@ fun AriyaApp(
             ) {
                 if (showTopLevelNav && isWideScreen) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = extended.pillNavSurface
                     ) {
                         wideRailTabs.forEach { tab ->
                             val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
@@ -313,7 +299,12 @@ fun AriyaApp(
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label) }
+                                label = { Text(tab.label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = extended.goldLight,
+                                    selectedTextColor = extended.goldLight,
+                                    indicatorColor = extended.gold.copy(alpha = 0.22f)
+                                )
                             )
                         }
                     }
@@ -351,68 +342,164 @@ fun AriyaApp(
 }
 
 @Composable
+private fun FloatingPillBottomBar(
+    tabs: List<BottomNavTab>,
+    isSelected: (BottomNavTab) -> Boolean,
+    onSelectTab: (BottomNavTab) -> Unit
+) {
+    val extended = AriyaTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = extended.pillNavSurface,
+            shadowElevation = 16.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        extended.gold.copy(alpha = 0.45f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    )
+                )
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = isSelected(tab)
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val itemShape = RoundedCornerShape(22.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(itemShape)
+                            .then(
+                                if (selected) {
+                                    Modifier.background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                                extended.gold.copy(alpha = 0.24f)
+                                            )
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = true),
+                                onClick = { onSelectTab(tab) }
+                            )
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("bottom_nav_${tab.route}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = if (selected) extended.goldLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) extended.goldLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AppLockGateScreen(
     onVerifyPin: (String) -> Boolean
 ) {
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        FuturisticCard(
-            accentBorder = true,
-            modifier = Modifier.widthIn(max = 420.dp)
+    AriyaScreenBackground(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.padding(24.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            FuturisticCard(
+                accentBorder = true,
+                cornerRadius = 28.dp,
+                contentPadding = 22.dp,
+                modifier = Modifier.widthIn(max = 420.dp)
             ) {
-                AriyaOrbAvatar(size = 96.dp, isActive = false, statusLabel = "ARIYA সুরক্ষিত")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    Text("অ্যাপ লক চালু আছে", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    text = "ARIYA AI ব্যবহার করতে আপনার পিন দিন।",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = pinInput,
-                    onValueChange = { input ->
-                        pinInput = input.filter { it.isDigit() }.take(8)
-                        pinError = null
-                    },
-                    label = { Text("পিন লিখুন") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("applock_pin_input")
-                )
-                if (!pinError.isNullOrBlank()) {
-                    Text(pinError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-                Button(
-                    onClick = {
-                        if (!onVerifyPin(pinInput)) {
-                            pinError = "ভুল পিন! আবার চেষ্টা করুন।"
-                        }
-                    },
-                    enabled = pinInput.length >= 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("applock_unlock_button")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("আনলক করুন")
+                    AriyaOrbAvatar(size = 112.dp, isActive = false, statusLabel = "ARIYA সুরক্ষিত")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = AriyaTheme.colors.goldLight)
+                        Text("অ্যাপ লক চালু আছে", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "ARIYA AI ব্যবহার করতে আপনার পিন দিন।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { input ->
+                            pinInput = input.filter { it.isDigit() }.take(8)
+                            pinError = null
+                        },
+                        label = { Text("পিন লিখুন") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("applock_pin_input")
+                    )
+                    if (!pinError.isNullOrBlank()) {
+                        Text(pinError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(
+                        onClick = {
+                            if (!onVerifyPin(pinInput)) {
+                                pinError = "ভুল পিন! আবার চেষ্টা করুন।"
+                            }
+                        },
+                        enabled = pinInput.length >= 4,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("applock_unlock_button")
+                    ) {
+                        Text("আনলক করুন")
+                    }
                 }
             }
         }
@@ -762,14 +849,16 @@ private fun DisabledPluginScreen(
     title: String,
     onOpenPlugins: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-    ) {
-        ModuleDisabledCard(
-            moduleTitle = title,
-            onOpenPlugins = onOpenPlugins
-        )
+    AriyaScreenBackground {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+        ) {
+            ModuleDisabledCard(
+                moduleTitle = title,
+                onOpenPlugins = onOpenPlugins
+            )
+        }
     }
 }

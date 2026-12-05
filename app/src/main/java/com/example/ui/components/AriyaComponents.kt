@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -44,8 +45,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,29 +63,162 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.AriyaTheme
+
+fun Modifier.ariyaBackground(): Modifier = composed {
+    val extended = AriyaTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val gold = extended.goldLight
+
+    this
+        .background(
+            Brush.verticalGradient(
+                listOf(
+                    extended.screenBgTop,
+                    extended.screenBgMid,
+                    extended.screenBgBottom
+                )
+            )
+        )
+        .drawBehind {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = if (extended.isLight) 0.08f else 0.15f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.15f, size.height * 0.08f),
+                    radius = size.minDimension * 0.62f
+                ),
+                radius = size.minDimension * 0.62f,
+                center = Offset(size.width * 0.15f, size.height * 0.08f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        gold.copy(alpha = if (extended.isLight) 0.07f else 0.11f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.14f),
+                    radius = size.minDimension * 0.50f
+                ),
+                radius = size.minDimension * 0.50f,
+                center = Offset(size.width * 0.88f, size.height * 0.14f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        secondary.copy(alpha = if (extended.isLight) 0.06f else 0.10f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.85f),
+                    radius = size.minDimension * 0.68f
+                ),
+                radius = size.minDimension * 0.68f,
+                center = Offset(size.width * 0.5f, size.height * 0.85f)
+            )
+        }
+}
+
+@Composable
+fun AriyaScreenBackground(
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopCenter,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val extended = AriyaTheme.colors
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val gold = extended.goldLight
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        extended.screenBgTop,
+                        extended.screenBgMid,
+                        extended.screenBgBottom
+                    )
+                )
+            ),
+        contentAlignment = contentAlignment
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = if (extended.isLight) 0.08f else 0.16f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.15f, size.height * 0.08f),
+                    radius = size.minDimension * 0.65f
+                ),
+                radius = size.minDimension * 0.65f,
+                center = Offset(size.width * 0.15f, size.height * 0.08f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        gold.copy(alpha = if (extended.isLight) 0.07f else 0.12f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.14f),
+                    radius = size.minDimension * 0.52f
+                ),
+                radius = size.minDimension * 0.52f,
+                center = Offset(size.width * 0.88f, size.height * 0.14f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        secondary.copy(alpha = if (extended.isLight) 0.06f else 0.11f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.85f),
+                    radius = size.minDimension * 0.72f
+                ),
+                radius = size.minDimension * 0.72f,
+                center = Offset(size.width * 0.5f, size.height * 0.85f)
+            )
+        }
+        content()
+    }
+}
 
 @Composable
 fun AriyaOrbAvatar(
     modifier: Modifier = Modifier,
-    size: Dp = 108.dp,
+    size: Dp = 116.dp,
     isActive: Boolean = false,
     statusLabel: String? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "ariya_orb")
     val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
+        initialValue = 0.93f,
         targetValue = if (isActive) 1.12f else 1.04f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isActive) 900 else 2200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = if (isActive) 950 else 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "orb_pulse"
+    )
+    val haloBreath by infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = if (isActive) 0.95f else 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isActive) 1100 else 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb_halo_breath"
     )
     val rotation by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isActive) 4500 else 10000),
+            animation = tween(durationMillis = if (isActive) 4200 else 9500),
             repeatMode = RepeatMode.Restart
         ),
         label = "orb_rotation"
@@ -89,6 +226,7 @@ fun AriyaOrbAvatar(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
+    val goldColor = AriyaTheme.colors.goldLight
 
     Column(
         modifier = modifier,
@@ -104,30 +242,49 @@ fun AriyaOrbAvatar(
                     .scale(pulse)
             ) {
                 val radius = this.size.minDimension / 2f
+                // Soft outer ambient halo
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            secondaryColor.copy(alpha = if (isActive) 0.34f else 0.18f),
-                            primaryColor.copy(alpha = if (isActive) 0.24f else 0.10f),
+                            goldColor.copy(alpha = (if (isActive) 0.30f else 0.18f) * haloBreath),
+                            secondaryColor.copy(alpha = (if (isActive) 0.28f else 0.16f) * haloBreath),
+                            primaryColor.copy(alpha = (if (isActive) 0.20f else 0.10f) * haloBreath),
                             Color.Transparent
                         ),
                         center = Offset(center.x, center.y),
                         radius = radius
                     )
                 )
+                // Soft outer halo ring
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            goldColor.copy(alpha = 0.55f * haloBreath),
+                            secondaryColor.copy(alpha = 0.5f * haloBreath),
+                            primaryColor.copy(alpha = 0.45f * haloBreath),
+                            goldColor.copy(alpha = 0.55f * haloBreath)
+                        )
+                    ),
+                    radius = radius * 0.90f,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+                // Active orbital sweep arc
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(
+                            goldColor,
                             secondaryColor,
                             primaryColor,
                             Color.Transparent,
-                            secondaryColor
+                            goldColor
                         )
                     ),
                     startAngle = rotation,
-                    sweepAngle = 250f,
+                    sweepAngle = 265f,
                     useCenter = false,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    topLeft = Offset(radius * 0.11f, radius * 0.11f),
+                    size = androidx.compose.ui.geometry.Size(radius * 1.78f, radius * 1.78f),
+                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
 
@@ -136,32 +293,49 @@ fun AriyaOrbAvatar(
                 contentDescription = "ARIYA AI Holographic Avatar",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(size * 0.78f)
+                    .size(size * 0.72f)
+                    .shadow(
+                        elevation = if (isActive) 18.dp else 10.dp,
+                        shape = CircleShape,
+                        ambientColor = goldColor,
+                        spotColor = secondaryColor
+                    )
                     .clip(CircleShape)
                     .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(listOf(secondaryColor, primaryColor)),
+                        width = 2.dp,
+                        brush = Brush.linearGradient(listOf(goldColor, secondaryColor, primaryColor)),
                         shape = CircleShape
                     )
             )
         }
         if (!statusLabel.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                            )
+                        )
+                    )
                     .border(
                         width = 1.dp,
-                        color = if (isActive) secondaryColor else MaterialTheme.colorScheme.outline,
+                        brush = Brush.horizontalGradient(
+                            if (isActive) listOf(goldColor, secondaryColor)
+                            else listOf(AriyaTheme.colors.glassBorder, MaterialTheme.colorScheme.outline)
+                        ),
                         shape = RoundedCornerShape(50)
                     )
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = statusLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isActive) secondaryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isActive) goldColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -172,64 +346,77 @@ fun AriyaOrbAvatar(
 fun FuturisticCard(
     modifier: Modifier = Modifier,
     accentBorder: Boolean = false,
+    cornerRadius: Dp = 24.dp,
+    contentPadding: Dp = 18.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val extended = AriyaTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
     val borderBrush = if (accentBorder) {
         Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f),
+                extended.goldLight.copy(alpha = 0.90f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.78f),
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
             )
         )
     } else {
         Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.72f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                extended.glassBorder,
+                extended.gold.copy(alpha = 0.22f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
             )
         )
     }
 
     val glassBrush = Brush.linearGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (accentBorder) 0.78f else 0.68f),
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+            extended.glassTop.copy(alpha = if (accentBorder) 0.92f else 0.84f),
+            extended.glassBottom.copy(alpha = if (accentBorder) 0.95f else 0.90f)
         )
     )
 
     val colors = CardDefaults.cardColors(
         containerColor = Color.Transparent
     )
-    val shape = RoundedCornerShape(22.dp)
-    val border = BorderStroke(if (accentBorder) 1.25.dp else 1.dp, borderBrush)
+    val border = BorderStroke(if (accentBorder) 1.35.dp else 1.dp, borderBrush)
+    val shadowMod = Modifier.shadow(
+        elevation = if (accentBorder) 14.dp else 7.dp,
+        shape = shape,
+        ambientColor = if (accentBorder) extended.accentGlow else MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+        spotColor = if (accentBorder) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.45f)
+    )
 
     if (onClick != null) {
         Card(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier.then(shadowMod),
             shape = shape,
             colors = colors,
             border = border
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .background(glassBrush)
-                    .padding(16.dp),
+                    .padding(contentPadding),
                 content = content
             )
         }
     } else {
         Card(
-            modifier = modifier,
+            modifier = modifier.then(shadowMod),
             shape = shape,
             colors = colors,
             border = border
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .background(glassBrush)
-                    .padding(16.dp),
+                    .padding(contentPadding),
                 content = content
             )
         }
@@ -244,46 +431,64 @@ fun AriyaTopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
-            titleContentColor = MaterialTheme.colorScheme.onBackground
-        ),
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("top_bar_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
+    val extended = AriyaTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
+                titleContentColor = MaterialTheme.colorScheme.onBackground
+            ),
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("top_bar_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                 }
-            }
-        },
-        title = {
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
+            },
+            title = {
+                Column {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary,
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extended.goldLight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            }
-        },
-        actions = actions
-    )
+            },
+            actions = actions
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            extended.gold.copy(alpha = 0.45f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+    }
 }
 
 @Composable
@@ -292,6 +497,7 @@ fun ModuleDisabledCard(
     onOpenPlugins: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val gold = AriyaTheme.colors.goldLight
     FuturisticCard(
         modifier = modifier.fillMaxWidth(),
         accentBorder = true
@@ -303,8 +509,8 @@ fun ModuleDisabledCard(
             Icon(
                 imageVector = Icons.Filled.ExtensionOff,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(32.dp)
+                tint = gold,
+                modifier = Modifier.size(34.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -320,12 +526,14 @@ fun ModuleDisabledCard(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Button(
             onClick = onOpenPlugins,
+            shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             modifier = Modifier
                 .fillMaxWidth()
+                .height(48.dp)
                 .testTag("open_plugin_manager_button")
         ) {
             Text("প্লাগইন স্টোর খুলুন")
@@ -346,43 +554,45 @@ fun VoiceWaveformVisualizer(
         initialValue = 0f,
         targetValue = 6.283f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (active) 900 else 2400),
+            animation = tween(durationMillis = if (active) 850 else 2500),
             repeatMode = RepeatMode.Restart
         ),
         label = "wave_phase"
     )
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
+    val gold = AriyaTheme.colors.goldLight
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .padding(horizontal = 20.dp),
+            .height(46.dp)
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val barCount = 18
+        val barCount = 22
         val amplitudeBoost = when {
             isListening -> 0.35f + rmsLevel * 0.65f
-            isSpeaking -> 0.72f
-            else -> 0.14f
+            isSpeaking -> 0.74f
+            else -> 0.22f
         }
         for (i in 0 until barCount) {
-            val wave = kotlin.math.abs(kotlin.math.sin(phase + i * 0.52f))
-            val fraction = (0.18f + wave * amplitudeBoost).coerceIn(0.16f, 1f)
+            val wave = kotlin.math.abs(kotlin.math.sin(phase + i * 0.48f))
+            val centerBias = 1f - kotlin.math.abs((i - barCount / 2f) / (barCount / 2f)) * 0.35f
+            val fraction = ((0.18f + wave * amplitudeBoost) * centerBias).coerceIn(0.16f, 1f)
+            val gradientColors = when (i % 3) {
+                0 -> listOf(gold, secondary)
+                1 -> listOf(secondary, primary)
+                else -> listOf(gold, primary)
+            }
             Box(
                 modifier = Modifier
                     .width(5.dp)
-                    .height(36.dp * fraction)
+                    .height(38.dp * fraction)
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        Brush.verticalGradient(
-                            if (i % 2 == 0) listOf(secondary, primary) else listOf(primary, secondary)
-                        )
-                    )
+                    .background(Brush.verticalGradient(gradientColors))
             )
         }
     }
 }
-

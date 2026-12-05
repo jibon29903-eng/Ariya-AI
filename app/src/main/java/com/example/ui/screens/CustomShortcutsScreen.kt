@@ -46,6 +46,7 @@ import com.example.domain.PendingActionConfirmation
 import com.example.model.AriyaModuleId
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.ariyaBackground
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.AutomationViewModel
 
@@ -78,7 +79,7 @@ fun CustomShortcutsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .ariyaBackground(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(

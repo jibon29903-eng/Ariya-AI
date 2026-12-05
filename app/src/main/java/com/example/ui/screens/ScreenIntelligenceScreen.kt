@@ -68,6 +68,7 @@ import com.example.domain.PendingActionConfirmation
 import com.example.model.ControlMode
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.ariyaBackground
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.ScreenIntelligenceViewModel
@@ -131,7 +132,7 @@ fun ScreenIntelligenceScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .ariyaBackground(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(

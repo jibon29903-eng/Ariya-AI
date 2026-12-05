@@ -66,6 +66,7 @@ import com.example.domain.SuggestedActionType
 import com.example.model.ControlMode
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.ariyaBackground
 import com.example.ui.navigation.AriyaRoutes
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.MobileControlViewModel
@@ -140,7 +141,7 @@ fun MobileControlScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .ariyaBackground(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(

@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ import com.example.data.local.MemoryEntity
 import com.example.data.preferences.UserPreferences
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.ariyaBackground
 import com.example.ui.viewmodel.MemoryViewModel
 
 @Composable
@@ -65,8 +67,10 @@ fun MemoryScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier
+            .fillMaxSize()
+            .ariyaBackground(),
+        containerColor = Color.Transparent,
         topBar = {
             AriyaTopBar(
                 title = "মেমোরি সিস্টেম",

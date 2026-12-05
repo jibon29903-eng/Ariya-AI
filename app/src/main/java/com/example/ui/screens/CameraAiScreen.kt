@@ -65,6 +65,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.ariyaBackground
 import com.example.ui.viewmodel.CameraAiUiState
 import com.example.ui.viewmodel.CameraAiViewModel
 import java.io.File
@@ -137,7 +138,7 @@ fun CameraAiScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .ariyaBackground(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
