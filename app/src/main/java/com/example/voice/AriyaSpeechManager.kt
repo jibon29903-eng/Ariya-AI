@@ -3,6 +3,8 @@ package com.example.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -18,18 +20,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 private const val TAG = "AriyaSpeechManager"
+private const val INITIAL_BACKOFF_MS = 500L
+private const val MAX_BACKOFF_MS = 5000L
+private const val MAX_CONSECUTIVE_FAILURES = 5
 
 /**
- * Low-latency Voice Pipeline Manager:
- * - Reuses initialized SpeechRecognizer & TextToSpeech instances
- * - Exposes live RMS microphone audio level for animated waveforms
- * - Supports streaming sentence-by-sentence TTS queue & instant interrupt
- * - Supports user-configured speed & pitch multipliers
+ * Low-latency, Self-Healing Voice Pipeline Manager (V4.0.1):
+ * - Automatically recreates SpeechRecognizer after cancel() -> destroy() on recoverable errors
+ *   (ERROR_SERVER_DISCONNECTED 11, network errors, timeouts, no-match, busy) with backoff 500ms..5s
+ * - Surfaces neutral "Reconnecting..." state while auto-retrying; only surfaces red error after
+ *   5 consecutive failures in a row
+ * - Guards against starting overlapping recognizer sessions
+ * - Exposes live RMS microphone audio level for animated waveforms & streaming TTS queue
  */
 class AriyaSpeechManager(private val context: Context) {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    private val _isReconnecting = MutableStateFlow(false)
+    val isReconnecting: StateFlow<Boolean> = _isReconnecting.asStateFlow()
+
+    private val _consecutiveFailures = MutableStateFlow(0)
+    val consecutiveFailures: StateFlow<Int> = _consecutiveFailures.asStateFlow()
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -50,6 +65,18 @@ class AriyaSpeechManager(private val context: Context) {
     private var currentActiveCallback: ((String) -> Unit)? = null
     private var lastQueuedUtteranceId: String? = null
     private var onSpeechCycleComplete: (() -> Unit)? = null
+
+    private var isRecognitionInFlight = false
+    private var userRequestedStop = false
+    private var currentBackoffMs = INITIAL_BACKOFF_MS
+
+    private val retryRunnable = Runnable {
+        if (!userRequestedStop && !isRecognitionInFlight) {
+            val lang = recognizerLanguage ?: return@Runnable
+            val callback = currentActiveCallback ?: return@Runnable
+            startRecognitionCycle(lang, callback)
+        }
+    }
 
     init {
         initTts()
@@ -93,13 +120,14 @@ class AriyaSpeechManager(private val context: Context) {
     fun isRecognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context)
 
-    private fun ensureRecognizer(): SpeechRecognizer {
-        val existing = speechRecognizer
-        if (existing != null) return existing
+    private fun createFreshRecognizer(): SpeechRecognizer {
+        destroyRecognizerSafely()
         val created = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
         created.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                isRecognitionInFlight = true
                 _isListening.value = true
+                _isReconnecting.value = false
             }
 
             override fun onBeginningOfSpeech() {}
@@ -117,16 +145,16 @@ class AriyaSpeechManager(private val context: Context) {
             }
 
             override fun onError(error: Int) {
-                _isListening.value = false
-                _rmsLevel.value = 0f
-                val lang = recognizerLanguage ?: AppLanguage.BENGALI
-                _speechError.value = mapSpeechError(error, lang)
-                AriyaWakeWordService.resumeAfterForegroundMic(context)
+                handleRecognitionError(error)
             }
 
             override fun onResults(results: Bundle?) {
+                isRecognitionInFlight = false
                 _isListening.value = false
                 _rmsLevel.value = 0f
+                resetRetryState()
+                destroyRecognizerSafely()
+
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotEmpty()) {
@@ -141,6 +169,7 @@ class AriyaSpeechManager(private val context: Context) {
                 val text = matches?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotEmpty()) {
                     _partialTranscript.value = text
+                    resetRetryState()
                 }
             }
 
@@ -150,17 +179,100 @@ class AriyaSpeechManager(private val context: Context) {
         return created
     }
 
+    private fun destroyRecognizerSafely() {
+        val existing = speechRecognizer
+        speechRecognizer = null
+        isRecognitionInFlight = false
+        _isListening.value = false
+        _rmsLevel.value = 0f
+        if (existing != null) {
+            runCatching { existing.cancel() }
+            runCatching { existing.destroy() }
+        }
+    }
+
+    private fun resetRetryState() {
+        currentBackoffMs = INITIAL_BACKOFF_MS
+        _consecutiveFailures.value = 0
+        _isReconnecting.value = false
+        _speechError.value = null
+    }
+
+    internal fun handleRecognitionError(error: Int) {
+        isRecognitionInFlight = false
+        _isListening.value = false
+        _rmsLevel.value = 0f
+        destroyRecognizerSafely()
+
+        if (userRequestedStop) {
+            _isReconnecting.value = false
+            mainHandler.removeCallbacks(retryRunnable)
+            return
+        }
+
+        val lang = recognizerLanguage ?: AppLanguage.BENGALI
+        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            _isReconnecting.value = false
+            _speechError.value = mapSpeechError(error, lang)
+            AriyaWakeWordService.resumeAfterForegroundMic(context)
+            return
+        }
+
+        val isRecoverable = when (error) {
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> true
+            else -> false
+        }
+
+        if (isRecoverable && currentActiveCallback != null) {
+            val failures = _consecutiveFailures.value + 1
+            _consecutiveFailures.value = failures
+            if (failures < MAX_CONSECUTIVE_FAILURES) {
+                _isReconnecting.value = true
+                _speechError.value = null
+                val delay = currentBackoffMs
+                currentBackoffMs = (currentBackoffMs * 2L).coerceAtMost(MAX_BACKOFF_MS)
+                mainHandler.removeCallbacks(retryRunnable)
+                mainHandler.postDelayed(retryRunnable, delay)
+                return
+            }
+        }
+
+        _isReconnecting.value = false
+        _speechError.value = mapSpeechError(error, lang)
+        AriyaWakeWordService.resumeAfterForegroundMic(context)
+    }
+
     fun startListening(
         language: AppLanguage,
         onFinalResult: (String) -> Unit
     ) {
         stopSpeaking()
-        _speechError.value = null
+        mainHandler.removeCallbacks(retryRunnable)
+        userRequestedStop = false
+        resetRetryState()
         _partialTranscript.value = ""
         recognizerLanguage = language
         currentActiveCallback = onFinalResult
 
+        if (isRecognitionInFlight) {
+            destroyRecognizerSafely()
+        }
+        startRecognitionCycle(language, onFinalResult)
+    }
+
+    private fun startRecognitionCycle(
+        language: AppLanguage,
+        onFinalResult: (String) -> Unit
+    ) {
+        if (userRequestedStop || isRecognitionInFlight) return
+
         if (!isRecognitionAvailable()) {
+            _isReconnecting.value = false
             _speechError.value = when (language) {
                 AppLanguage.BENGALI -> "এই ডিভাইসে ভয়েস রিকগনিশন সার্ভিস উপলব্ধ নয়। নিচের টেক্সট বক্সে টাইপ করে কথা বলুন।"
                 AppLanguage.ARABIC -> "خدمة التعرف على الصوت غير متوفرة على هذا الجهاز. يمكنك الكتابة أدناه."
@@ -169,30 +281,50 @@ class AriyaSpeechManager(private val context: Context) {
             return
         }
 
+        currentActiveCallback = onFinalResult
+        recognizerLanguage = language
+
         try {
             AriyaWakeWordService.pauseForForegroundMic(context)
-            val recognizer = ensureRecognizer()
-            runCatching { recognizer.cancel() }
+            val recognizer = createFreshRecognizer()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.bcp47Tag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
+            isRecognitionInFlight = true
             recognizer.startListening(intent)
         } catch (e: Exception) {
+            isRecognitionInFlight = false
             _isListening.value = false
             _rmsLevel.value = 0f
+            _isReconnecting.value = false
             _speechError.value = e.localizedMessage ?: "Failed to start microphone recognition."
             AriyaWakeWordService.resumeAfterForegroundMic(context)
         }
     }
 
+    fun retryListening(fallbackLanguage: AppLanguage? = null) {
+        val lang = recognizerLanguage ?: fallbackLanguage ?: AppLanguage.BENGALI
+        val callback = currentActiveCallback ?: return
+        resetRetryState()
+        userRequestedStop = false
+        mainHandler.removeCallbacks(retryRunnable)
+        destroyRecognizerSafely()
+        startRecognitionCycle(lang, callback)
+    }
+
     fun stopListening() {
+        userRequestedStop = true
+        mainHandler.removeCallbacks(retryRunnable)
+        _isReconnecting.value = false
         try {
+            speechRecognizer?.cancel()
             speechRecognizer?.stopListening()
         } catch (_: Exception) {
         }
+        isRecognitionInFlight = false
         _isListening.value = false
         _rmsLevel.value = 0f
         AriyaWakeWordService.resumeAfterForegroundMic(context)
@@ -258,14 +390,14 @@ class AriyaSpeechManager(private val context: Context) {
 
     fun clearError() {
         _speechError.value = null
+        _consecutiveFailures.value = 0
+        _isReconnecting.value = false
     }
 
     fun destroy() {
-        try {
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-        } catch (_: Exception) {
-        }
+        userRequestedStop = true
+        mainHandler.removeCallbacksAndMessages(null)
+        destroyRecognizerSafely()
         try {
             tts?.stop()
             tts?.shutdown()

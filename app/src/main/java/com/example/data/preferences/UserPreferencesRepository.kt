@@ -49,7 +49,8 @@ data class UserPreferences(
     val phoneFeatureEnabled: Boolean = true,
     val screenShareFeatureEnabled: Boolean = true,
     val accessibilityFeatureEnabled: Boolean = false,
-    val overlayFeatureEnabled: Boolean = true
+    val overlayFeatureEnabled: Boolean = true,
+    val batteryOptPromptShown: Boolean = false
 ) {
     fun displayUserName(uiLanguage: AppLanguage = language): String {
         val clean = userName.trim()
@@ -95,6 +96,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SCREEN_SHARE_FEATURE = booleanPreferencesKey("feature_screen_share_enabled")
         val ACCESSIBILITY_FEATURE = booleanPreferencesKey("feature_accessibility_enabled")
         val OVERLAY_FEATURE = booleanPreferencesKey("feature_overlay_enabled")
+        val BATTERY_OPT_PROMPT_SHOWN = booleanPreferencesKey("battery_opt_prompt_shown")
     }
 
     val preferences: Flow<UserPreferences> = context.ariyaDataStore.data.map { prefs ->
@@ -129,7 +131,8 @@ class UserPreferencesRepository(private val context: Context) {
             phoneFeatureEnabled = prefs[Keys.PHONE_FEATURE] ?: true,
             screenShareFeatureEnabled = prefs[Keys.SCREEN_SHARE_FEATURE] ?: true,
             accessibilityFeatureEnabled = prefs[Keys.ACCESSIBILITY_FEATURE] ?: false,
-            overlayFeatureEnabled = prefs[Keys.OVERLAY_FEATURE] ?: true
+            overlayFeatureEnabled = prefs[Keys.OVERLAY_FEATURE] ?: true,
+            batteryOptPromptShown = prefs[Keys.BATTERY_OPT_PROMPT_SHOWN] ?: false
         )
     }
 
@@ -174,6 +177,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setWakeWordEnabled(enabled: Boolean) {
         context.ariyaDataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
+    }
+
+    suspend fun setBatteryOptPromptShown(shown: Boolean = true) {
+        context.ariyaDataStore.edit { it[Keys.BATTERY_OPT_PROMPT_SHOWN] = shown }
     }
 
     suspend fun setFloatingBubbleEnabled(enabled: Boolean) {

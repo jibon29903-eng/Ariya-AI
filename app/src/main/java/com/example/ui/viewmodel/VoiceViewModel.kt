@@ -135,6 +135,12 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun markBatteryOptPromptShown() {
+        viewModelScope.launch {
+            container.preferencesRepository.setBatteryOptPromptShown(true)
+        }
+    }
+
     fun setAutoSpeak(enabled: Boolean) {
         _autoSpeakReplies.value = enabled
         if (!enabled) speechManager.stopSpeaking()

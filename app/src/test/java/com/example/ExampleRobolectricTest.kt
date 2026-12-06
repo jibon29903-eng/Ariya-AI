@@ -1,6 +1,11 @@
 package com.example
 
+import android.Manifest
+import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.os.Looper
+import android.speech.SpeechRecognizer
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AriyaDatabase
@@ -15,14 +20,19 @@ import com.example.domain.UniversalAppAutomationEngine
 import com.example.model.AppLanguage
 import com.example.security.SecureVault
 import com.example.service.AriyaWakeWordService
+import com.example.voice.AriyaSpeechManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -30,12 +40,12 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `read string and v4 version from context`() {
+    fun `read string and v4_0_1 version from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("Ariya AI", appName)
-        assertEquals(5, BuildConfig.VERSION_CODE)
-        assertEquals("4.0", BuildConfig.VERSION_NAME)
+        assertEquals(6, BuildConfig.VERSION_CODE)
+        assertEquals("4.0.1", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -156,5 +166,105 @@ class ExampleRobolectricTest {
         assertTrue(igPlan.requiresUserConfirmation)
         assertEquals(4, igPlan.steps.size)
         assertTrue(igPlan.steps.none { bengaliRegex.containsMatchIn(it.title + it.detail) })
+    }
+
+    @Test
+    fun `wake word service auto-reconnects on code 11 with exponential backoff and resets on success`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+
+        val controller = Robolectric.buildService(AriyaWakeWordService::class.java).create()
+        val service = controller.get()
+        try {
+            val startIntent = Intent(app, AriyaWakeWordService::class.java).apply {
+                action = AriyaWakeWordService.ACTION_START
+            }
+            service.onStartCommand(startIntent, 0, 1)
+            assertTrue(AriyaWakeWordService.isRunning.value)
+
+            // 1st ERROR_SERVER_DISCONNECTED (11) -> schedules 500ms, stays running, no red error
+            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertTrue(AriyaWakeWordService.isRunning.value)
+            assertTrue(AriyaWakeWordService.isReconnecting.value)
+            assertEquals(1, AriyaWakeWordService.consecutiveFailures.value)
+            assertEquals(500L, AriyaWakeWordService.currentBackoffMs.value)
+            assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
+            assertTrue(
+                Shadows.shadowOf(Looper.getMainLooper()).nextScheduledTaskTime > java.time.Duration.ZERO
+            )
+
+            // 2nd..5th failures -> exponential backoff 1000, 2000, 4000, 5000 (capped)
+            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertEquals(1000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
+
+            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertEquals(2000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
+
+            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertEquals(4000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
+
+            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertEquals(5000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(5, AriyaWakeWordService.consecutiveFailures.value)
+            assertEquals(SpeechRecognizer.ERROR_SERVER_DISCONNECTED, AriyaWakeWordService.wakeErrorAfterRetries.value)
+            assertTrue(AriyaWakeWordService.isRunning.value)
+
+            // 6th failure remains capped at 5000ms
+            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertEquals(5000L, AriyaWakeWordService.currentBackoffMs.value)
+
+            // Successful listen resets backoff back to 500ms and clears failure count & error
+            service.handleRecognitionResults(listOf("hello ariya"))
+            assertEquals(500L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(0, AriyaWakeWordService.consecutiveFailures.value)
+            assertFalse(AriyaWakeWordService.isReconnecting.value)
+            assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
+
+            // Stopping the service halts cleanly, cancels pending callbacks, and clears state
+            val stopIntent = Intent(app, AriyaWakeWordService::class.java).apply {
+                action = AriyaWakeWordService.ACTION_STOP
+            }
+            service.onStartCommand(stopIntent, 0, 2)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(6000))
+            assertFalse(AriyaWakeWordService.isRunning.value)
+            assertFalse(AriyaWakeWordService.isReconnecting.value)
+            assertEquals(0, AriyaWakeWordService.consecutiveFailures.value)
+            assertEquals(
+                java.time.Duration.ZERO,
+                Shadows.shadowOf(Looper.getMainLooper()).nextScheduledTaskTime
+            )
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun `speech manager suppresses red error while auto-reconnecting and surfaces error after 5 failures`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = AriyaSpeechManager(context)
+        try {
+            manager.startListening(AppLanguage.ENGLISH) { }
+            // Errors 1..4 trigger reconnecting with no red error
+            repeat(4) { idx ->
+                manager.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+                assertEquals(idx + 1, manager.consecutiveFailures.value)
+                assertTrue(manager.isReconnecting.value)
+                assertNull(manager.speechError.value)
+            }
+            // Error 5 stops auto-retry and exposes error message for Retry UI
+            manager.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+            assertEquals(5, manager.consecutiveFailures.value)
+            assertFalse(manager.isReconnecting.value)
+            assertNotNull(manager.speechError.value)
+
+            manager.clearError()
+            assertNull(manager.speechError.value)
+            assertEquals(0, manager.consecutiveFailures.value)
+        } finally {
+            manager.destroy()
+        }
     }
 }

@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -27,17 +32,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -116,12 +124,27 @@ fun VoiceScreen(
     val rmsLevel by viewModel.speechManager.rmsLevel.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.speechManager.partialTranscript.collectAsStateWithLifecycle()
     val speechError by viewModel.speechManager.speechError.collectAsStateWithLifecycle()
+    val isSpeechReconnecting by viewModel.speechManager.isReconnecting.collectAsStateWithLifecycle()
 
     val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+    val isWakeReconnecting by AriyaWakeWordService.isReconnecting.collectAsStateWithLifecycle()
+    val wakeErrorAfterRetries by AriyaWakeWordService.wakeErrorAfterRetries.collectAsStateWithLifecycle()
     val wakeCount by AriyaWakeWordService.wakeCount.collectAsStateWithLifecycle()
 
     var showMicRationale by remember { mutableStateOf(false) }
+    var showBatteryOptDialog by remember { mutableStateOf(false) }
     var textFallback by remember { mutableStateOf("") }
+
+    fun maybePromptBatteryOptimizationOnce() {
+        if (preferences.batteryOptPromptShown) return
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val alreadyIgnoring = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+        if (alreadyIgnoring) {
+            viewModel.markBatteryOptPromptShown()
+            return
+        }
+        showBatteryOptDialog = true
+    }
 
     DisposableEffect(Unit) {
         viewModel.setVoiceScreenActive(true)
@@ -159,6 +182,7 @@ fun VoiceScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (micGranted) {
             viewModel.setWakeWordEnabled(true)
+            maybePromptBatteryOptimizationOnce()
         } else {
             showMicRationale = true
         }
@@ -209,6 +233,7 @@ fun VoiceScreen(
             PackageManager.PERMISSION_GRANTED
         if (hasMic) {
             viewModel.setWakeWordEnabled(true)
+            maybePromptBatteryOptimizationOnce()
         } else {
             wakeMicPermissionLauncher.launch(perms)
         }
@@ -600,7 +625,7 @@ fun VoiceScreen(
                                 }
                             }
                             Switch(
-                                checked = preferences.wakeWordEnabled && isWakeRunning,
+                                checked = preferences.wakeWordEnabled || isWakeRunning,
                                 onCheckedChange = ::handleWakeWordToggle,
                                 modifier = Modifier.testTag("voice_wake_word_switch")
                             )
@@ -611,9 +636,14 @@ fun VoiceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val badgeText = when {
+                                isWakeRunning && isWakeReconnecting && wakeErrorAfterRetries == null -> strings.wakeWordReconnecting
+                                isWakeRunning -> "${strings.wakeWordActiveBadge} ($wakeCount)"
+                                else -> strings.wakeWordStandbyBadge
+                            }
                             StatusBadge(
-                                text = if (isWakeRunning) "${strings.wakeWordActiveBadge} ($wakeCount)" else strings.wakeWordStandbyBadge,
-                                active = isWakeRunning
+                                text = badgeText,
+                                active = isWakeRunning && !isWakeReconnecting && wakeErrorAfterRetries == null
                             )
                             if (isWakeRunning) {
                                 OutlinedButton(
@@ -633,14 +663,66 @@ fun VoiceScreen(
                     }
                 }
 
-                if (!speechError.isNullOrBlank()) {
+                val isReconnectingNow = (isSpeechReconnecting && speechError == null) ||
+                    (isWakeRunning && isWakeReconnecting && wakeErrorAfterRetries == null)
+                if (isReconnectingNow) {
                     item {
                         FuturisticCard(cornerRadius = 24.dp) {
-                            Text(
-                                text = speechError.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.testTag("voice_reconnecting_banner")
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = strings.wakeWordReconnecting,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val activeErrorMessage = when {
+                    !speechError.isNullOrBlank() -> speechError.orEmpty()
+                    wakeErrorAfterRetries != null -> "${strings.wakeWordReconnectFailed} (code $wakeErrorAfterRetries)"
+                    else -> null
+                }
+                if (!activeErrorMessage.isNullOrBlank()) {
+                    item {
+                        FuturisticCard(cornerRadius = 24.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = activeErrorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("voice_error_text")
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        if (wakeErrorAfterRetries != null) {
+                                            AriyaWakeWordService.retryNow(context)
+                                        }
+                                        if (!speechError.isNullOrBlank()) {
+                                            viewModel.speechManager.retryListening(preferences.aiResponseLanguage)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("voice_retry_button")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Refresh,
+                                        contentDescription = strings.retry,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.retry)
+                                }
+                            }
                         }
                     }
                 }
@@ -946,6 +1028,58 @@ fun VoiceScreen(
             text = { Text(strings.voiceMicPermissionNeeded) },
             confirmButton = {
                 TextButton(onClick = { showMicRationale = false }) { Text(strings.confirm) }
+            }
+        )
+    }
+
+    if (showBatteryOptDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.markBatteryOptPromptShown()
+                showBatteryOptDialog = false
+            },
+            icon = {
+                Icon(
+                    Icons.Filled.BatteryChargingFull,
+                    contentDescription = null,
+                    tint = extended.goldLight
+                )
+            },
+            title = { Text(strings.batteryOptDialogTitle) },
+            text = { Text(strings.batteryOptDialogBody) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.markBatteryOptPromptShown()
+                        showBatteryOptDialog = false
+                        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        val opened = runCatching {
+                            context.startActivity(directIntent)
+                            true
+                        }.getOrDefault(false)
+                        if (!opened) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("battery_opt_allow_button")
+                ) {
+                    Text(strings.batteryOptAllowBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.markBatteryOptPromptShown()
+                        showBatteryOptDialog = false
+                    },
+                    modifier = Modifier.testTag("battery_opt_skip_button")
+                ) {
+                    Text(strings.batteryOptSkipBtn)
+                }
             }
         )
     }
