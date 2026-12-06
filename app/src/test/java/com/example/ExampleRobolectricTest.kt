@@ -46,12 +46,13 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `read string and v5_0 version from context`() {
+    fun `read string and v6_0 version from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("Ariya AI", appName)
-        assertEquals(7, BuildConfig.VERSION_CODE)
-        assertEquals("5.0", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("6.0", BuildConfig.VERSION_NAME)
+        assertEquals("ARIYA AI V6.0", LocalizedStrings.forLanguage(AppLanguage.BENGALI).appHeaderVersion)
     }
 
     @Test
@@ -345,5 +346,176 @@ class ExampleRobolectricTest {
 
         manager.stopGameMode()
         assertFalse(manager.isGameModeActive.value)
+    }
+
+    @Test
+    fun `room v3 routines and privacy usage logs support seeded run and single or full delete`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AriyaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val routineRepo = com.example.data.repository.RoutineRepository(db.routineDao())
+            routineRepo.ensureSeeded()
+            val seeded = routineRepo.routines.first()
+            assertEquals(1, seeded.size)
+            assertEquals("সকালের রুটিন (Morning Routine)", seeded.first().title)
+
+            routineRepo.addRoutine(
+                title = "Work Focus",
+                triggerPhrase = "work mode",
+                targetLanguageCode = "en",
+                readTimeAndWeatherInfo = false,
+                appNamesCsv = "Settings"
+            )
+            val afterAdd = routineRepo.routines.first()
+            assertEquals(2, afterAdd.size)
+            val custom = afterAdd.first { it.title == "Work Focus" }
+            routineRepo.deleteRoutine(custom.id)
+            assertEquals(1, routineRepo.routines.first().size)
+
+            val privacyRepo = com.example.data.repository.PrivacyLogRepository(db.privacyLogDao())
+            privacyRepo.recordUsage("MIC", "Voice Command", "Test mic")
+            privacyRepo.recordUsage("SCREEN", "Game Vision", "Test screen")
+            val entries = privacyRepo.logs.first()
+            assertEquals(2, entries.size)
+
+            val firstId = entries.first().id
+            privacyRepo.deleteEntry(firstId)
+            val afterSingleDelete = privacyRepo.logs.first()
+            assertEquals(1, afterSingleDelete.size)
+            assertTrue(afterSingleDelete.none { it.id == firstId })
+
+            privacyRepo.clearAll()
+            assertTrue(privacyRepo.logs.first().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `command orchestrator handles offline local commands routines and returns NETWORK_OFFLINE for cloud queries`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AriyaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val routineRepo = com.example.data.repository.RoutineRepository(db.routineDao())
+            routineRepo.ensureSeeded()
+            val dispatchers = com.example.core.DefaultDispatcherProvider()
+            val classifier = com.example.domain.brain.IntentClassifier(AriyaBrain(), dispatchers)
+            val router = com.example.domain.brain.ModuleRouter()
+            val orchestrator = com.example.domain.brain.CommandOrchestrator(
+                context = context,
+                classifier = classifier,
+                moduleRouter = router,
+                routineRepository = routineRepo,
+                dispatchers = dispatchers,
+                onlineChecker = { false }
+            )
+            val prefs = com.example.data.preferences.UserPreferences(
+                language = AppLanguage.BENGALI,
+                aiResponseLanguage = AppLanguage.BENGALI
+            )
+
+            // Offline local routine works
+            val routineRes = orchestrator.orchestrate("সকালের রুটিন চালাও", prefs)
+            assertTrue(routineRes is com.example.core.AriyaResult.Success)
+            assertEquals("RUN_ROUTINE", (routineRes as com.example.core.AriyaResult.Success).data.action)
+
+            // Offline time/date works
+            val timeRes = orchestrator.orchestrate("এখন কয়টা বাজে?", prefs)
+            assertTrue(timeRes is com.example.core.AriyaResult.Success)
+            assertEquals("TIME_DATE", (timeRes as com.example.core.AriyaResult.Success).data.action)
+
+            // Offline open app works
+            val appRes = orchestrator.orchestrate("open whatsapp", prefs)
+            assertTrue(appRes is com.example.core.AriyaResult.Success)
+            assertEquals("OPEN_APP", (appRes as com.example.core.AriyaResult.Success).data.action)
+
+            // Cloud-dependent query offline MUST fail cleanly with NETWORK_OFFLINE (no fake response)
+            val cloudRes = orchestrator.orchestrate("Explain black hole thermodynamics in detail", prefs)
+            assertTrue(cloudRes is com.example.core.AriyaResult.Error)
+            assertEquals(
+                com.example.domain.model.ErrorType.NETWORK_OFFLINE,
+                (cloudRes as com.example.core.AriyaResult.Error).errorType
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `screen capture service detects FLAG_SECURE black frames vs visible frames`() {
+        val blackBmp = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        blackBmp.eraseColor(android.graphics.Color.BLACK)
+        assertTrue(com.example.service.AriyaScreenCaptureService.isFrameBlackOrBlocked(blackBmp))
+
+        val visibleBmp = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        visibleBmp.eraseColor(android.graphics.Color.rgb(40, 120, 220))
+        assertFalse(com.example.service.AriyaScreenCaptureService.isFrameBlackOrBlocked(visibleBmp))
+    }
+
+    @Test
+    fun `wake word status is never falsely WakeListening when stopped`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val status = AriyaWakeWordService.toAssistantStatus(context)
+        assertFalse(status is com.example.domain.model.AssistantStatus.WakeListening)
+    }
+
+    @Test
+    fun `brainCommandEnvelope parseStrict enforces schema and HIGH risk confirmation`() {
+        val validLowJson = """
+            {
+              "language": "bn",
+              "module": "GAME",
+              "action": "START_GAME_MODE",
+              "params": {"target": "Ludo"},
+              "risk": "LOW",
+              "requires_confirmation": false,
+              "spoken_reply": "গেম মোড চালু করছি।"
+            }
+        """.trimIndent()
+        val lowRes = com.example.domain.model.BrainCommandEnvelope.parseStrict(validLowJson)
+        assertTrue(lowRes is com.example.core.AriyaResult.Success)
+        val lowEnv = (lowRes as com.example.core.AriyaResult.Success).data
+        assertEquals(AppLanguage.BENGALI, lowEnv.language)
+        assertEquals(com.example.domain.model.BrainModuleTarget.GAME, lowEnv.module)
+        assertFalse(lowEnv.requiresConfirmation)
+
+        // HIGH-risk action MUST force requires_confirmation=true and risk=HIGH even if model lied
+        val highBypassJson = """
+            {
+              "language": "en",
+              "module": "APP_AUTOMATION",
+              "action": "SEND_WHATSAPP",
+              "params": {"app": "whatsapp", "text": "hello"},
+              "risk": "LOW",
+              "requires_confirmation": false,
+              "spoken_reply": "Sending WhatsApp message."
+            }
+        """.trimIndent()
+        val highRes = com.example.domain.model.BrainCommandEnvelope.parseStrict(highBypassJson)
+        assertTrue(highRes is com.example.core.AriyaResult.Success)
+        val highEnv = (highRes as com.example.core.AriyaResult.Success).data
+        assertEquals(com.example.domain.model.BrainRiskLevel.HIGH, highEnv.risk)
+        assertTrue(highEnv.requiresConfirmation)
+
+        // Malformed or incomplete JSON returns GEMINI_BAD_RESPONSE
+        val badRes = com.example.domain.model.BrainCommandEnvelope.parseStrict("not valid json {")
+        assertTrue(badRes is com.example.core.AriyaResult.Error)
+        assertEquals(
+            com.example.domain.model.ErrorType.GEMINI_BAD_RESPONSE,
+            (badRes as com.example.core.AriyaResult.Error).errorType
+        )
+
+        val missingConfirm = com.example.domain.model.BrainCommandEnvelope.parseStrict(
+            """{"language":"bn","module":"CHAT","action":"GENERAL_CHAT","risk":"LOW","spoken_reply":"hi"}"""
+        )
+        assertTrue(missingConfirm is com.example.core.AriyaResult.Error)
+        assertEquals(
+            com.example.domain.model.ErrorType.GEMINI_BAD_RESPONSE,
+            (missingConfirm as com.example.core.AriyaResult.Error).errorType
+        )
     }
 }

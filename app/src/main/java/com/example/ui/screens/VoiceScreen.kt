@@ -36,7 +36,9 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
@@ -80,9 +82,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
 import com.example.domain.LocalizedStrings
 import com.example.domain.PendingActionConfirmation
 import com.example.domain.SuggestedActionType
+import com.example.domain.model.AssistantStatus
+import com.example.domain.model.ErrorActionTarget
+import com.example.domain.model.ErrorCatalog
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import com.example.model.VoicePersona
 import com.example.service.AriyaWakeWordService
@@ -95,6 +102,8 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.components.VoiceWaveformVisualizer
 import com.example.ui.navigation.AriyaRoutes
 import com.example.ui.theme.AriyaTheme
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.VoiceUiState
 import com.example.ui.viewmodel.VoiceViewModel
 import java.util.Locale
@@ -112,6 +121,7 @@ fun VoiceScreen(
     val context = LocalContext.current
     val lang = preferences.language
     val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
     val extended = AriyaTheme.colors
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -125,17 +135,23 @@ fun VoiceScreen(
     val rmsLevel by viewModel.speechManager.rmsLevel.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.speechManager.partialTranscript.collectAsStateWithLifecycle()
     val speechError by viewModel.speechManager.speechError.collectAsStateWithLifecycle()
+    val speechErrorType by viewModel.speechManager.lastErrorType.collectAsStateWithLifecycle()
     val isSpeechReconnecting by viewModel.speechManager.isReconnecting.collectAsStateWithLifecycle()
+    val activeErrorType by viewModel.activeErrorType.collectAsStateWithLifecycle()
+    val porcupineConfig by viewModel.porcupineConfig.collectAsStateWithLifecycle()
 
     val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
     val wakeEngineState by AriyaWakeWordService.engineState.collectAsStateWithLifecycle()
     val isWakeReconnecting by AriyaWakeWordService.isReconnecting.collectAsStateWithLifecycle()
     val wakeErrorAfterRetries by AriyaWakeWordService.wakeErrorAfterRetries.collectAsStateWithLifecycle()
     val wakeCount by AriyaWakeWordService.wakeCount.collectAsStateWithLifecycle()
+    val isLowBatteryPaused by AriyaWakeWordService.lowBatteryPaused.collectAsStateWithLifecycle()
+    val batteryPercent by AriyaWakeWordService.batteryPercent.collectAsStateWithLifecycle()
 
     var showMicRationale by remember { mutableStateOf(false) }
     var showBatteryOptDialog by remember { mutableStateOf(false) }
     var textFallback by remember { mutableStateOf("") }
+    var porcupineKeyDraft by remember { mutableStateOf("") }
 
     fun maybePromptBatteryOptimizationOnce() {
         if (preferences.batteryOptPromptShown) return
@@ -190,10 +206,25 @@ fun VoiceScreen(
         }
     }
 
+    val ppnPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.setPorcupinePpnPath(uri.toString())
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            viewModel.recordMicPrivacyUsage("Manual voice mic input")
             viewModel.speechManager.startListening(preferences.aiResponseLanguage) { spokenText ->
                 viewModel.submitVoiceQuery(spokenText)
             }
@@ -212,11 +243,47 @@ fun VoiceScreen(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (hasPerm) {
+            viewModel.recordMicPrivacyUsage("Manual voice mic input")
             viewModel.speechManager.startListening(preferences.aiResponseLanguage) { spokenText ->
                 viewModel.submitVoiceQuery(spokenText)
             }
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun handleErrorActionTarget(target: ErrorActionTarget) {
+        when (target) {
+            ErrorActionTarget.OPEN_PERMISSION_DASHBOARD -> onNavigate(AriyaRoutes.PERMISSIONS_DASHBOARD)
+            ErrorActionTarget.OPEN_ACCESSIBILITY_SETTINGS -> viewModel.actionEngine.openSystemSettings("accessibility", lang)
+            ErrorActionTarget.OPEN_NETWORK_SETTINGS -> viewModel.actionEngine.openSystemSettings("wifi", lang)
+            ErrorActionTarget.OPEN_LANGUAGE_INPUT_SETTINGS -> runCatching {
+                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { viewModel.actionEngine.openSystemSettings("settings", lang) }
+            ErrorActionTarget.OPEN_BATTERY_SETTINGS -> runCatching {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { viewModel.actionEngine.openSystemSettings("battery", lang) }
+            ErrorActionTarget.OPEN_OVERLAY_SETTINGS -> runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            ErrorActionTarget.OPEN_APP_SETTINGS -> runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            ErrorActionTarget.START_SCREEN_SHARE -> onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE)
+            ErrorActionTarget.RETRY_ACTION -> {
+                viewModel.clearActiveErrorType()
+                if (wakeErrorAfterRetries != null) {
+                    AriyaWakeWordService.retryNow(context)
+                } else {
+                    handleMicTap()
+                }
+            }
         }
     }
 
@@ -268,9 +335,15 @@ fun VoiceScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AriyaTopBar(
-                title = "${strings.tileVoiceAi} V5.0 • ${preferences.voicePersona.displayName(lang)}",
+                title = "${strings.tileVoiceAi} V6.0 • ${preferences.voicePersona.displayName(lang)}",
                 subtitle = "${preferences.voicePersona.subtitle(lang)} • ${preferences.controlMode.label(lang)}",
                 actions = {
+                    IconButton(
+                        onClick = { viewModel.emergencyStopAll() },
+                        modifier = Modifier.testTag("voice_emergency_stop_button")
+                    ) {
+                        Icon(Icons.Filled.Emergency, contentDescription = strings.emergencyStopLabel, tint = CrimsonError)
+                    }
                     if (history.isNotEmpty()) {
                         IconButton(
                             onClick = { viewModel.clearVoiceConversation() },
@@ -338,16 +411,20 @@ fun VoiceScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            val orbStatus = when {
-                                isListening -> strings.listeningNow
-                                uiState is VoiceUiState.Thinking -> strings.thinkingNow
-                                uiState is VoiceUiState.Streaming -> strings.speakingNow
-                                isSpeaking -> "${preferences.voicePersona.displayName(lang)} — ${strings.speakingNow}"
-                                else -> "${preferences.aiResponseLanguage.nativeName} • ${strings.chatBrainReady}"
+                            val statusSnapshot = viewModel.currentAssistantStatus()
+                            val orbStatus = when (statusSnapshot) {
+                                AssistantStatus.Recording -> strings.listeningNow
+                                AssistantStatus.Processing -> strings.thinkingNow
+                                AssistantStatus.Speaking -> "${preferences.voicePersona.displayName(lang)} — ${strings.speakingNow}"
+                                AssistantStatus.WakeListening -> "${strings.wakeWordActiveBadge} ($wakeCount)"
+                                AssistantStatus.WakeEngineStarting -> strings.wakeWordStartingBadge
+                                AssistantStatus.WakeEngineNotInstalled -> ErrorCatalog.resolve(ErrorType.WAKE_ENGINE_MISSING, lang).message
+                                is AssistantStatus.Error -> ErrorCatalog.resolve(statusSnapshot.type, lang).actionLabel
+                                AssistantStatus.Idle -> "${preferences.aiResponseLanguage.nativeName} • ${strings.chatBrainReady}"
                             }
                             AriyaOrbAvatar(
                                 size = 164.dp,
-                                isActive = orbActive,
+                                isActive = orbActive || statusSnapshot is AssistantStatus.WakeListening,
                                 statusLabel = orbStatus
                             )
                             Spacer(modifier = Modifier.height(14.dp))
@@ -679,6 +756,97 @@ fun VoiceScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        if (isLowBatteryPaused) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "${ext.lowBatteryPausedWarning} ($batteryPercent%)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CrimsonError,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("voice_low_battery_warning")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ext.lowBatteryPauseLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text(ext.lowBatteryPauseDesc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = preferences.lowBatteryAutoPauseWakeWord,
+                                onCheckedChange = { viewModel.setLowBatteryAutoPause(it) },
+                                modifier = Modifier.testTag("voice_low_battery_switch")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.Key, contentDescription = null, tint = extended.goldLight, modifier = Modifier.size(18.dp))
+                            Text(ext.porcupineSlotTitle, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (porcupineConfig.isReadyForPicovoice) ext.porcupineStatusReady else ext.porcupineStatusFallback,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (porcupineConfig.isReadyForPicovoice) EmeraldSuccess else MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = ext.porcupineSlotDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = porcupineKeyDraft,
+                                onValueChange = { porcupineKeyDraft = it },
+                                label = { Text(ext.porcupineKeyLabel) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("voice_porcupine_key_input")
+                            )
+                            Button(
+                                onClick = {
+                                    if (porcupineKeyDraft.isNotBlank()) {
+                                        viewModel.savePorcupineAccessKey(porcupineKeyDraft)
+                                        porcupineKeyDraft = ""
+                                    }
+                                },
+                                enabled = porcupineKeyDraft.isNotBlank(),
+                                modifier = Modifier.testTag("voice_porcupine_save_btn")
+                            ) {
+                                Text(ext.porcupineSaveKeyBtn)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { ppnPickerLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("voice_porcupine_pick_ppn")
+                            ) {
+                                Text(ext.porcupinePickPpnBtn)
+                            }
+                            if (porcupineConfig.hasAccessKey || porcupineConfig.ppnFilePath.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = { viewModel.clearPorcupineConfig() },
+                                    modifier = Modifier.testTag("voice_porcupine_clear")
+                                ) {
+                                    Text(strings.clearChat)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -707,7 +875,11 @@ fun VoiceScreen(
                     }
                 }
 
-                val activeErrorMessage = when {
+                val resolvedErrorType = activeErrorType
+                    ?: speechErrorType
+                    ?: if (wakeErrorAfterRetries != null) ErrorType.WAKE_ENGINE_DISCONNECTED else null
+                val resolvedErrorPres = resolvedErrorType?.let { ErrorCatalog.resolve(it, lang) }
+                val activeErrorMessage = resolvedErrorPres?.message ?: when {
                     !speechError.isNullOrBlank() -> speechError.orEmpty()
                     wakeErrorAfterRetries != null -> "${strings.wakeWordReconnectFailed} (code $wakeErrorAfterRetries)"
                     else -> null
@@ -724,22 +896,26 @@ fun VoiceScreen(
                                 )
                                 OutlinedButton(
                                     onClick = {
-                                        if (wakeErrorAfterRetries != null) {
-                                            AriyaWakeWordService.retryNow(context)
-                                        }
-                                        if (!speechError.isNullOrBlank()) {
-                                            viewModel.speechManager.retryListening(preferences.aiResponseLanguage)
+                                        if (resolvedErrorPres != null) {
+                                            handleErrorActionTarget(resolvedErrorPres.actionTarget)
+                                        } else {
+                                            if (wakeErrorAfterRetries != null) {
+                                                AriyaWakeWordService.retryNow(context)
+                                            }
+                                            if (!speechError.isNullOrBlank()) {
+                                                viewModel.speechManager.retryListening(preferences.aiResponseLanguage)
+                                            }
                                         }
                                     },
                                     modifier = Modifier.testTag("voice_retry_button")
                                 ) {
                                     Icon(
                                         Icons.Filled.Refresh,
-                                        contentDescription = strings.retry,
+                                        contentDescription = resolvedErrorPres?.actionLabel ?: strings.retry,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.retry)
+                                    Text(resolvedErrorPres?.actionLabel ?: strings.retry)
                                 }
                             }
                         }

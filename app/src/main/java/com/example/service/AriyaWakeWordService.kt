@@ -6,10 +6,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,8 +28,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.core.AriyaConstants
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.domain.LocalizedStrings
+import com.example.domain.model.AssistantStatus
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import com.example.ui.navigation.AriyaRoutes
 import kotlinx.coroutines.CoroutineScope
@@ -64,10 +70,35 @@ class AriyaWakeWordService : Service() {
     private var isTtsReady = false
     private var currentUiLanguage = AppLanguage.BENGALI
     private var currentAiLanguage = AppLanguage.BENGALI
+    private var lowBatteryAutoPauseEnabled = true
     internal var shouldKeepListening = false
     private var isHandlingWakeTrigger = false
     private var isRecognitionInFlight = false
     private var currentBackoffDelayMs = INITIAL_RETRY_DELAY_MS
+    private var batteryReceiverRegistered = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            intent ?: return
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            if (level >= 0) {
+                val pct = ((level * 100f) / scale).toInt().coerceIn(0, 100)
+                _batteryPercent.value = pct
+                val isLow = pct <= AriyaConstants.LOW_BATTERY_THRESHOLD_PERCENT && !isCharging
+                if (isLow && lowBatteryAutoPauseEnabled && shouldKeepListening) {
+                    _lowBatteryPaused.value = true
+                    _lastEventMessage.value = "Low battery ($pct%): Wake Word auto-paused"
+                    stopServiceGracefully()
+                } else if (!isLow) {
+                    _lowBatteryPaused.value = false
+                }
+            }
+        }
+    }
 
     private val wakeReplyFallbackRunnable = Runnable {
         if (isHandlingWakeTrigger) {
@@ -90,6 +121,10 @@ class AriyaWakeWordService : Service() {
         preferencesRepository = UserPreferencesRepository(applicationContext)
         createNotificationChannel()
         initTts()
+        runCatching {
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryReceiverRegistered = true
+        }
     }
 
     private fun initTts() {
@@ -131,6 +166,13 @@ class AriyaWakeWordService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            AriyaConstants.ACTION_EMERGENCY_STOP_ALL -> {
+                AriyaAccessibilityService.triggerEmergencyStop()
+                AriyaScreenCaptureService.stopSharing(applicationContext)
+                AriyaFloatingBubbleService.stop(applicationContext)
+                stopServiceGracefully()
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> {
                 stopServiceGracefully()
                 return START_NOT_STICKY
@@ -203,6 +245,16 @@ class AriyaWakeWordService : Service() {
                     val prefs = preferencesRepository.preferences.first()
                     currentUiLanguage = prefs.language
                     currentAiLanguage = prefs.aiResponseLanguage
+                    lowBatteryAutoPauseEnabled = prefs.lowBatteryAutoPauseWakeWord
+                    val (isLow, pct) = readBatteryState(applicationContext)
+                    _batteryPercent.value = pct
+                    if (isLow && lowBatteryAutoPauseEnabled) {
+                        _lowBatteryPaused.value = true
+                        mainHandler.post { stopServiceGracefully() }
+                        return@launch
+                    } else {
+                        _lowBatteryPaused.value = false
+                    }
                     mainHandler.post {
                         if (shouldKeepListening && !isStopRequested) {
                             startForegroundWithNotification()
@@ -504,6 +556,14 @@ class AriyaWakeWordService : Service() {
             Intent(this, AriyaWakeWordService::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val emergencyIntent = PendingIntent.getService(
+            this,
+            32,
+            Intent(this, AriyaWakeWordService::class.java).apply {
+                action = AriyaConstants.ACTION_EMERGENCY_STOP_ALL
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
 
         return NotificationCompat.Builder(this, WAKE_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -513,6 +573,7 @@ class AriyaWakeWordService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openIntent)
             .addAction(0, strings.stopSpeaking, stopIntent)
+            .addAction(0, strings.emergencyStopLabel, emergencyIntent)
             .build()
     }
 
@@ -537,6 +598,10 @@ class AriyaWakeWordService : Service() {
         _isReconnecting.value = false
         _engineState.value = WakeEngineState.STOPPED
         mainHandler.removeCallbacksAndMessages(null)
+        if (batteryReceiverRegistered) {
+            runCatching { unregisterReceiver(batteryReceiver) }
+            batteryReceiverRegistered = false
+        }
         destroyRecognizerSafely()
         runCatching {
             tts?.stop()
@@ -605,6 +670,47 @@ class AriyaWakeWordService : Service() {
 
         private val _wakeCount = MutableStateFlow(0)
         val wakeCount: StateFlow<Int> = _wakeCount.asStateFlow()
+
+        private val _lowBatteryPaused = MutableStateFlow(false)
+        val lowBatteryPaused: StateFlow<Boolean> = _lowBatteryPaused.asStateFlow()
+
+        private val _batteryPercent = MutableStateFlow(100)
+        val batteryPercent: StateFlow<Int> = _batteryPercent.asStateFlow()
+
+        fun readBatteryState(context: Context): Pair<Boolean, Int> {
+            return runCatching {
+                val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = (sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+                val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                if (level < 0) return false to 100
+                val pct = ((level * 100f) / scale).toInt().coerceIn(0, 100)
+                val isLow = pct <= AriyaConstants.LOW_BATTERY_THRESHOLD_PERCENT && !isCharging
+                isLow to pct
+            }.getOrDefault(false to 100)
+        }
+
+        fun toAssistantStatus(context: Context): AssistantStatus {
+            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                return AssistantStatus.WakeEngineNotInstalled
+            }
+            return when (_engineState.value) {
+                WakeEngineState.STOPPED -> AssistantStatus.Idle
+                WakeEngineState.STARTING, WakeEngineState.RECONNECTING -> AssistantStatus.WakeEngineStarting
+                WakeEngineState.LISTENING -> AssistantStatus.WakeListening
+                WakeEngineState.FAILED -> {
+                    val err = _wakeErrorAfterRetries.value
+                    val errType = if (err == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        ErrorType.MIC_PERMISSION_DENIED
+                    } else {
+                        ErrorType.WAKE_ENGINE_DISCONNECTED
+                    }
+                    AssistantStatus.Error(errType, recoverable = true)
+                }
+            }
+        }
 
         fun isWakeWordMatch(transcript: String): Boolean {
             val normalized = transcript.trim().lowercase().replace(Regex("\\s+"), " ")

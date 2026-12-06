@@ -2,8 +2,15 @@ package com.example.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.core.AriyaLogger
+import com.example.core.AriyaResult
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.MemoryEntity
+import com.example.domain.LocalizedStrings
+import com.example.domain.model.BrainCommandEnvelope
+import com.example.domain.model.BrainModuleTarget
+import com.example.domain.model.BrainRiskLevel
+import com.example.domain.model.ErrorType
 import com.example.model.AiModelProfile
 import com.example.model.AppLanguage
 import com.example.model.AriyaCommandIntent
@@ -35,6 +42,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
 
 private const val TAG = "AriyaBrain"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -103,6 +112,40 @@ class AriyaBrain(
             ),
             "summaryBn" to Schema.string(
                 description = "Short polite confirmation or explanation in the user's language"
+            )
+        )
+    )
+
+    private val brainEnvelopeSchema = Schema.obj(
+        properties = mapOf(
+            "language" to Schema.enumeration(
+                values = listOf("bn", "en", "ar"),
+                description = "Detected user command language code"
+            ),
+            "module" to Schema.enumeration(
+                values = BrainModuleTarget.entries.map { it.name },
+                description = "Target module name"
+            ),
+            "action" to Schema.string(
+                description = "Action identifier such as OPEN_APP, EXPLAIN_SCREEN, START_GAME_MODE, PREPARE_POST, PUBLISH, TRANSLATE"
+            ),
+            "params" to Schema.obj(
+                properties = mapOf(
+                    "app" to Schema.string(description = "Optional app name"),
+                    "text" to Schema.string(description = "Optional message or text payload"),
+                    "target" to Schema.string(description = "Optional target contact, setting, or screen element")
+                ),
+                optionalProperties = listOf("app", "text", "target")
+            ),
+            "risk" to Schema.enumeration(
+                values = BrainRiskLevel.entries.map { it.name },
+                description = "Risk classification: LOW, MEDIUM, or HIGH"
+            ),
+            "requires_confirmation" to Schema.boolean(
+                description = "Always true for HIGH risk actions (send, post, delete, payment, sharing personal data)"
+            ),
+            "spoken_reply" to Schema.string(
+                description = "Polite reply in the user's configured response language"
             )
         )
     )
@@ -204,13 +247,42 @@ class AriyaBrain(
         )
     }
 
-    private fun buildSystemInstruction(
+    internal fun buildSystemInstruction(
         moduleId: AriyaModuleId,
         language: AppLanguage,
         voicePersona: VoicePersona?,
         memories: List<MemoryEntity>,
-        userName: String
+        userName: String,
+        uiLanguage: AppLanguage = language,
+        now: Calendar = Calendar.getInstance()
     ): String {
+        val tzId = now.timeZone.id.ifBlank { "Asia/Riyadh" }
+        val localizedDateLine = LocalizedStrings.formatCurrentDateLine(uiLanguage, now)
+        val englishDateLine = LocalizedStrings.formatCurrentDateLine(AppLanguage.ENGLISH, now)
+        val isoDateTime = String.format(
+            Locale.US,
+            "%04d-%02d-%02d %02d:%02d",
+            now.get(Calendar.YEAR),
+            now.get(Calendar.MONTH) + 1,
+            now.get(Calendar.DAY_OF_MONTH),
+            now.get(Calendar.HOUR_OF_DAY),
+            now.get(Calendar.MINUTE)
+        )
+        val dateContextDirective = buildString {
+            if (uiLanguage == AppLanguage.ENGLISH) {
+                appendLine("$englishDateLine ($isoDateTime, $tzId, user's timezone)")
+            } else {
+                appendLine(localizedDateLine)
+                appendLine("$englishDateLine ($isoDateTime, $tzId, user's timezone)")
+            }
+            append(
+                "DATE & AGE COMPUTATION RULE: Always treat the injected date above ($isoDateTime) as today's real date. " +
+                    "Compute all ages, birthdays, elapsed years, day-of-week answers, and 'current' facts strictly from " +
+                    "this injected date, never from your training cutoff or an earlier year. Check whether the birth month " +
+                    "and day have already passed in the current year before stating someone's age."
+            )
+        }
+
         val langDirective = when (language) {
             AppLanguage.BENGALI -> "Respond primarily in natural, warm, easy-to-understand Bengali (বাংলা). Keep technical terms simple."
             AppLanguage.ENGLISH -> "Respond in clear, friendly, respectful English."
@@ -241,6 +313,7 @@ class AriyaBrain(
         }
 
         return "$moduleDirective\n" +
+            "$dateContextDirective\n" +
             "User's name: $userName.\n" +
             "$langDirective\n" +
             "Personality: friendly, helpful, respectful, calm, privacy-conscious. " +
@@ -583,8 +656,77 @@ class AriyaBrain(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Intent classification fallback to GENERAL_CHAT", e)
+            AriyaLogger.w(TAG, "Intent classification fallback to GENERAL_CHAT", e)
             AriyaCommandIntent(CommandIntentType.GENERAL_CHAT, rawCommand = commandText)
+        }
+    }
+
+    suspend fun requestStructuredBrainJson(
+        commandText: String,
+        detectedLanguage: AppLanguage,
+        replyLanguage: AppLanguage
+    ): AriyaResult<BrainCommandEnvelope> {
+        val sysPrompt = buildSystemInstruction(
+            moduleId = AriyaModuleId.CHAT_AI,
+            language = replyLanguage,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = "Friend",
+            uiLanguage = replyLanguage
+        )
+        val primary = Firebase.ai.generativeModel(
+            modelName = modelConfig.fallbackModelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = brainEnvelopeSchema
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = modelConfig.fallbackThinkingLevel
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "$sysPrompt\nOutput ONLY valid JSON matching the command schema. " +
+                        "Detected command language: ${detectedLanguage.code}. " +
+                        "Set spoken_reply in ${replyLanguage.englishName}. " +
+                        "HIGH risk (send, post, delete, payment, sharing personal data) must set requires_confirmation=true."
+                )
+            }
+        )
+        val fallback = Firebase.ai.generativeModel(
+            modelName = modelConfig.primaryModelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = brainEnvelopeSchema
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = modelConfig.primaryThinkingLevel
+                }
+            },
+            systemInstruction = content { text(sysPrompt) }
+        )
+        return try {
+            val rawJson = runWithFallback(primary, fallback) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(commandText).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+            BrainCommandEnvelope.parseStrict(rawJson)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: TimeoutCancellationException) {
+            AriyaResult.Error(ErrorType.GEMINI_TIMEOUT, e.localizedMessage ?: "Timeout")
+        } catch (e: Exception) {
+            val lower = e.localizedMessage.orEmpty().lowercase()
+            val errorType = when {
+                "app check" in lower || "403" in lower || "401" in lower -> ErrorType.GEMINI_AUTH
+                "quota" in lower || "429" in lower -> ErrorType.GEMINI_QUOTA
+                "network" in lower || "resolve host" in lower -> ErrorType.NETWORK_OFFLINE
+                else -> ErrorType.GEMINI_BAD_RESPONSE
+            }
+            AriyaResult.Error(errorType, e.localizedMessage ?: "Gemini failure")
         }
     }
 
@@ -613,9 +755,17 @@ class AriyaBrain(
         voicePersona: VoicePersona? = null,
         memories: List<MemoryEntity> = emptyList(),
         userName: String = "Friend",
-        modelProfile: AiModelProfile = AiModelProfile.BALANCED
+        modelProfile: AiModelProfile = AiModelProfile.BALANCED,
+        uiLanguage: AppLanguage = language
     ): Flow<StreamChunkEvent> = flow {
-        val sysPrompt = buildSystemInstruction(moduleId, language, voicePersona, memories, userName)
+        val sysPrompt = buildSystemInstruction(
+            moduleId = moduleId,
+            language = language,
+            voicePersona = voicePersona,
+            memories = memories,
+            userName = userName,
+            uiLanguage = uiLanguage
+        )
         val (primary, fallback) = resolveModels(modelProfile, sysPrompt)
 
         val sdkHistory: List<Content> = historyMessages
@@ -654,14 +804,16 @@ class AriyaBrain(
         length: ContentLengthOption,
         styleNote: String = "",
         modelProfile: AiModelProfile = AiModelProfile.BALANCED,
-        userName: String = "Friend"
+        userName: String = "Friend",
+        uiLanguage: AppLanguage = targetLanguage
     ): Flow<StreamChunkEvent> = flow {
         val sysPrompt = buildSystemInstruction(
             moduleId = AriyaModuleId.CONTENT_GENERATOR,
             language = targetLanguage,
             voicePersona = null,
             memories = emptyList(),
-            userName = userName
+            userName = userName,
+            uiLanguage = uiLanguage
         )
         val (primary, fallback) = resolveModels(modelProfile, sysPrompt)
         val prompt = buildString {
@@ -768,7 +920,8 @@ class AriyaBrain(
         bitmap: Bitmap,
         userQuestion: String,
         language: AppLanguage,
-        moduleId: AriyaModuleId = AriyaModuleId.CAMERA_AI
+        moduleId: AriyaModuleId = AriyaModuleId.CAMERA_AI,
+        uiLanguage: AppLanguage = language
     ): Flow<StreamChunkEvent> = flow {
         val scaledBitmap = scaleBitmapForVision(bitmap, maxDimension = 1024)
         val sysPrompt = buildSystemInstruction(
@@ -776,7 +929,8 @@ class AriyaBrain(
             language = language,
             voicePersona = null,
             memories = emptyList(),
-            userName = "Friend"
+            userName = "Friend",
+            uiLanguage = uiLanguage
         )
         val primary = createModel(modelConfig.primaryModelName, modelConfig.primaryThinkingLevel, sysPrompt)
         val fallback = createModel(modelConfig.fallbackModelName, modelConfig.fallbackThinkingLevel, sysPrompt)

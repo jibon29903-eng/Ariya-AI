@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
 import com.example.di.AppContainer
+import com.example.domain.model.ErrorCatalog
+import com.example.domain.model.ErrorType
+import com.example.domain.model.GameVisualGuide
 import com.example.model.AccessibleUiNodeInfo
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
@@ -33,8 +36,14 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
     val activeGame: StateFlow<InstalledGameApp?> = gameManager.activeGame
     val detectedForegroundApp: StateFlow<InstalledGameApp?> = gameManager.detectedForegroundApp
 
+    val isSharing: StateFlow<Boolean> = AriyaScreenCaptureService.isSharing
+    val isSecureScreenBlocked: StateFlow<Boolean> = AriyaScreenCaptureService.isSecureScreenBlocked
+
     private val _guidanceText = MutableStateFlow("")
     val guidanceText: StateFlow<String> = _guidanceText.asStateFlow()
+
+    private val _visualGuide = MutableStateFlow<GameVisualGuide?>(null)
+    val visualGuide: StateFlow<GameVisualGuide?> = _visualGuide.asStateFlow()
 
     private val _isAnalyzing = MutableStateFlow(false)
     val isAnalyzing: StateFlow<Boolean> = _isAnalyzing.asStateFlow()
@@ -104,6 +113,13 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
             val prefs = container.preferencesRepository.preferences.first()
             val lang = prefs.language
             val aiLang = prefs.aiResponseLanguage
+            if (AriyaScreenCaptureService.isSecureScreenBlocked.value) {
+                val blocked = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, lang)
+                _statusBanner.value = blocked.message
+                _visualGuide.value = null
+                container.privacyLogUseCase.record("SCREEN", "Game FLAG_SECURE blocked", "Screen capture protected; manual Q&A fallback ready")
+                return@launch
+            }
             if (!prefs.screenShareFeatureEnabled || !AriyaScreenCaptureService.isSharing.value || bitmap == null) {
                 val msg = when (lang) {
                     AppLanguage.BENGALI -> "গেমের স্ক্রিন পড়তে আগে নিচে অথবা 'স্ক্রিন কন্ট্রোল' থেকে Screen Share চালু করুন (অথবা নিচে আপনার প্রশ্ন লিখে জিজ্ঞাসা করুন)।"
@@ -114,8 +130,15 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
                 return@launch
             }
 
+            container.privacyLogUseCase.record(
+                sensorType = "SCREEN",
+                reason = if (focusOnMission) "Game Mission Vision Guide" else "Game Screen Explain",
+                detail = activeGame.value?.label.orEmpty()
+            )
             _isAnalyzing.value = true
+            _statusBanner.value = ""
             _guidanceText.value = ""
+            _visualGuide.value = null
             try {
                 val prompt = gameManager.buildScreenVisionPrompt(aiLang, focusOnMission)
                 var finalResult = ""
@@ -123,16 +146,32 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
                     bitmap = bitmap,
                     userQuestion = prompt,
                     language = aiLang,
-                    moduleId = AriyaModuleId.GAME_ASSISTANT
+                    moduleId = AriyaModuleId.GAME_ASSISTANT,
+                    uiLanguage = lang
                 ).collect { event ->
                     when (event) {
                         is StreamChunkEvent.Delta -> _guidanceText.value = event.accumulatedText
                         is StreamChunkEvent.Completed -> finalResult = event.fullText
                     }
                 }
+                val parsed = if (finalResult.isNotBlank()) {
+                    GameVisualGuide.fromVisionResponse(finalResult, aiLang)
+                } else {
+                    null
+                }
+                _visualGuide.value = parsed
                 if (finalResult.isNotBlank() && speakAloud) {
+                    val spokenSummary = if (parsed != null) {
+                        when (aiLang) {
+                            AppLanguage.BENGALI -> "লক্ষ্য: ${parsed.goal}। পরের ধাপ: ${parsed.nextStep}। সতর্কতা: ${parsed.warning}।"
+                            AppLanguage.ENGLISH -> "Goal: ${parsed.goal}. Next step: ${parsed.nextStep}. Warning: ${parsed.warning}."
+                            AppLanguage.ARABIC -> "الهدف: ${parsed.goal}. الخطوة التالية: ${parsed.nextStep}. تحذير: ${parsed.warning}."
+                        }
+                    } else {
+                        finalResult
+                    }
                     container.speechManager.speak(
-                        text = finalResult,
+                        text = spokenSummary,
                         language = aiLang,
                         persona = prefs.voicePersona,
                         speedMultiplier = prefs.voiceSpeedMultiplier,
@@ -176,7 +215,8 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
                     voicePersona = prefs.voicePersona,
                     memories = emptyList(),
                     userName = prefs.displayUserName(aiLang),
-                    modelProfile = prefs.aiModelProfile
+                    modelProfile = prefs.aiModelProfile,
+                    uiLanguage = prefs.language
                 ).collect { event ->
                     when (event) {
                         is StreamChunkEvent.Delta -> _guidanceText.value = event.accumulatedText

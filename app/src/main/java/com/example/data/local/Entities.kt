@@ -111,3 +111,25 @@ data class SecurityAuditLogEntity(
     val detailBn: String,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "routines")
+data class RoutineEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val triggerPhrase: String,
+    val targetLanguageCode: String = "bn",
+    val readTimeAndWeatherInfo: Boolean = true,
+    val appNamesCsv: String = "",
+    val isEnabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "privacy_usage_logs")
+data class PrivacyUsageLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sensorType: String, // "MIC", "CAMERA", "SCREEN", "ACCESSIBILITY"
+    val reason: String,
+    val detail: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)

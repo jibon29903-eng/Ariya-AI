@@ -132,7 +132,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     language = aiLanguage,
                     memories = memories,
                     userName = prefs.displayUserName(aiLanguage),
-                    modelProfile = prefs.aiModelProfile
+                    modelProfile = prefs.aiModelProfile,
+                    uiLanguage = uiLanguage
                 ).collect { event ->
                     when (event) {
                         is StreamChunkEvent.Delta -> {

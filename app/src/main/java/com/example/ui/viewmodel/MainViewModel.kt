@@ -185,21 +185,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun emergencyStopAll() {
-        AriyaScreenCaptureService.stopSharing(container.appContext)
-        AriyaFloatingBubbleService.stop(container.appContext)
-        AriyaWakeWordService.stop(container.appContext)
-        AriyaAccessibilityService.triggerEmergencyStop()
-        container.speechManager.interruptAll()
         viewModelScope.launch {
+            container.emergencyStopAllUseCase()
             container.preferencesRepository.setFeatureToggle("accessibility", false)
-            container.preferencesRepository.setFloatingBubbleEnabled(false)
-            container.preferencesRepository.setWakeWordEnabled(false)
             container.preferencesRepository.setControlMode(ControlMode.BASIC)
-            container.securityLogRepository.log(
-                category = "LOCK",
-                titleBn = "Emergency Stop Activated",
-                detailBn = "Screen share, voice, wake word, floating bubble & accessibility stopped."
-            )
         }
     }
 

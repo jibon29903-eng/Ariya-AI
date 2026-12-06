@@ -2,4 +2,6 @@
     <string name="app_name">Ariya AI</string>
     <string name="accessibility_service_description">ARIYA AI Advanced Mode Accessibility Helper: inspects accessible on-screen buttons and input fields only when you explicitly turn on Advanced Mode and ask ARIYA to perform an action. Includes an Emergency Stop at all times.</string>
     <string name="floating_bubble_description">ARIYA AI Floating Assistant Bubble: optional movable shortcut over apps with explicit close and minimize controls.</string>
+    <string name="unknown_command_prompt">I did not understand that. Could you please say it again clearly?</string>
+    <string name="emergency_stop_label">Emergency Stop</string>
 </resources>

@@ -24,6 +24,8 @@ object AriyaRoutes {
     const val SECURITY = "security"
     const val PLUGINS = "plugins"
     const val GAME_ASSISTANT = "game_assistant"
+    const val ROUTINES = "routines"
+    const val PRIVACY_LOG = "privacy_log"
     const val ASSISTANT_STUDIO = "assistant_studio/{moduleId}"
 
     fun assistantStudioRoute(moduleId: String): String = "assistant_studio/$moduleId"

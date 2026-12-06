@@ -122,6 +122,11 @@ class CameraAiViewModel(private val container: AppContainer) : ViewModel() {
             val uiLang = prefs.language
             val aiLang = prefs.aiResponseLanguage
             try {
+                container.privacyLogUseCase.record(
+                    sensorType = "CAMERA",
+                    reason = "Camera AI Vision analysis",
+                    detail = question.ifBlank { "Image explanation" }
+                )
                 var finalResult = ""
                 container.ariyaBrain.explainImageStream(
                     bitmap = bitmap,

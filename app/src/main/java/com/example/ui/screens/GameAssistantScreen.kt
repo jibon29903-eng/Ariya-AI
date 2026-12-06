@@ -64,6 +64,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
 import com.example.domain.ExtendedLocalizedStrings
 import com.example.domain.LocalizedStrings
+import com.example.domain.model.ErrorCatalog
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import com.example.service.AriyaAccessibilityService
 import com.example.service.AriyaFloatingBubbleService
@@ -97,9 +99,11 @@ fun GameAssistantScreen(
     val activeGame by viewModel.activeGame.collectAsStateWithLifecycle()
     val detectedFg by viewModel.detectedForegroundApp.collectAsStateWithLifecycle()
     val guidanceText by viewModel.guidanceText.collectAsStateWithLifecycle()
+    val visualGuide by viewModel.visualGuide.collectAsStateWithLifecycle()
     val isAnalyzing by viewModel.isAnalyzing.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val visibleNodes by viewModel.visibleNodes.collectAsStateWithLifecycle()
+    val isSecureScreenBlocked by viewModel.isSecureScreenBlocked.collectAsStateWithLifecycle()
 
     val isSharing by AriyaScreenCaptureService.isSharing.collectAsStateWithLifecycle()
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
@@ -480,7 +484,20 @@ fun GameAssistantScreen(
                     }
                 }
 
-                if (statusBanner.isNotBlank()) {
+                if (isSecureScreenBlocked) {
+                    item {
+                        val blocked = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, lang)
+                        FuturisticCard(cornerRadius = 20.dp) {
+                            Text(
+                                text = blocked.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = CrimsonError,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("game_secure_blocked_banner")
+                            )
+                        }
+                    }
+                } else if (statusBanner.isNotBlank()) {
                     item {
                         FuturisticCard(cornerRadius = 20.dp) {
                             Text(
@@ -492,7 +509,50 @@ fun GameAssistantScreen(
                     }
                 }
 
-                if (isAnalyzing || guidanceText.isNotBlank()) {
+                val activeGuide = visualGuide
+                if (activeGuide != null) {
+                    item {
+                        FuturisticCard(
+                            accentBorder = true,
+                            cornerRadius = 24.dp,
+                            modifier = Modifier.testTag("game_visual_guide_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = ext.gameScreenVisionTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extended.goldLight
+                                )
+                                IconButton(onClick = { viewModel.stopSpeaking() }) {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = strings.stopSpeaking)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "${ext.gameGuideGoalLabel}: ${activeGuide.goal}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldSuccess
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "${ext.gameGuideNextStepLabel}: ${activeGuide.nextStep}",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "${ext.gameGuideWarningLabel}: ${activeGuide.warning}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.goldLight
+                            )
+                        }
+                    }
+                } else if (isAnalyzing || guidanceText.isNotBlank()) {
                     item {
                         FuturisticCard(accentBorder = true, cornerRadius = 24.dp) {
                             Row(

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
 import com.example.domain.LocalizedStrings
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
@@ -119,6 +121,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val lang = preferences.language
     val strings = LocalizedStrings.forLanguage(lang)
+    val extStrings = ExtendedLocalizedStrings.forLanguage(lang)
     val extended = AriyaTheme.colors
     var quickPrompt by remember { mutableStateOf("") }
     var showOverlayConsent by remember { mutableStateOf(false) }
@@ -587,7 +590,7 @@ fun HomeScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${AriyaModuleId.GAME_ASSISTANT.title(lang)} • V5.0",
+                                    text = "${AriyaModuleId.GAME_ASSISTANT.title(lang)} • V6.0",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = extended.goldLight
@@ -601,6 +604,29 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    }
+                    // V6.0 Routines & Privacy Log Quick Row
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        QuickActionTile(
+                            title = extStrings.routinesTitle,
+                            subtitle = extStrings.routinesSubtitle,
+                            icon = Icons.Filled.Schedule,
+                            accent = extended.goldLight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_routines"),
+                            onClick = { onNavigate(AriyaRoutes.ROUTINES) }
+                        )
+                        QuickActionTile(
+                            title = extStrings.privacyLogTitle,
+                            subtitle = extStrings.privacyLogSubtitle,
+                            icon = Icons.Filled.Shield,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_privacy_log"),
+                            onClick = { onNavigate(AriyaRoutes.PRIVACY_LOG) }
+                        )
                     }
                 }
             }

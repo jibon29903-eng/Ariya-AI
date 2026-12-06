@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.example.MainActivity
+import com.example.core.AriyaConstants
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.domain.AndroidActionEngine
 import com.example.domain.LocalizedStrings
@@ -71,6 +72,7 @@ class AriyaFloatingBubbleService : Service() {
     private var screenChip: Button? = null
     private var gameChip: Button? = null
     private var controlChip: Button? = null
+    private var emergencyStopBtn: Button? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -93,7 +95,7 @@ class AriyaFloatingBubbleService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) {
+        if (intent?.action == ACTION_STOP || intent?.action == AriyaConstants.ACTION_EMERGENCY_STOP_ALL || !Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -149,7 +151,7 @@ class AriyaFloatingBubbleService : Service() {
             gravity = Gravity.CENTER
             background = bubbleBg
             elevation = dp(10).toFloat()
-            contentDescription = "ARIYA AI V5.0 Floating Assistant"
+            contentDescription = "ARIYA AI V6.0 Floating Assistant"
         }
         val orbSize = dp(56)
 
@@ -210,7 +212,7 @@ class AriyaFloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTxt = TextView(this).apply {
-            text = "ARIYA AI V5.0"
+            text = "ARIYA AI V6.0"
             setTextColor(Color.parseColor("#F5C97B"))
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -359,6 +361,27 @@ class AriyaFloatingBubbleService : Service() {
             }
         )
 
+        val emergencyBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#B91C1C"))
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.parseColor("#FCA5A5"))
+        }
+        val stopAllBtn = Button(this).apply {
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = emergencyBg
+            setOnClickListener {
+                performEmergencyStopFromBubble()
+            }
+        }
+        panel.addView(
+            stopAllBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(8)
+            }
+        )
+
         container.addView(orb, LinearLayout.LayoutParams(orbSize, orbSize))
         container.addView(panel)
 
@@ -375,6 +398,7 @@ class AriyaFloatingBubbleService : Service() {
         screenChip = screenShortcut
         gameChip = gameShortcut
         controlChip = controlShortcut
+        emergencyStopBtn = stopAllBtn
 
         applyLocalizedLabels(currentLanguage)
 
@@ -402,6 +426,7 @@ class AriyaFloatingBubbleService : Service() {
             AppLanguage.ENGLISH -> "Control"
             AppLanguage.ARABIC -> "التحكم"
         }
+        emergencyStopBtn?.text = "🛑 ${strings.emergencyStopLabel}"
 
         gameBannerLabel?.visibility = if (isGame) View.VISIBLE else View.GONE
         gameExplainBtn?.visibility = if (isGame) View.VISIBLE else View.GONE
@@ -500,6 +525,16 @@ class AriyaFloatingBubbleService : Service() {
                 openMainApp(AriyaRoutes.CHAT, quickCommand = command)
             }
         }
+    }
+
+    private fun performEmergencyStopFromBubble() {
+        AriyaAccessibilityService.triggerEmergencyStop()
+        AriyaWakeWordService.stop(applicationContext)
+        AriyaScreenCaptureService.stopSharing(applicationContext)
+        setGameModeActive(applicationContext, false, "")
+        val strings = LocalizedStrings.forLanguage(currentLanguage)
+        Toast.makeText(this, strings.emergencyStopLabel, Toast.LENGTH_SHORT).show()
+        stopSelf()
     }
 
     private fun openMainApp(

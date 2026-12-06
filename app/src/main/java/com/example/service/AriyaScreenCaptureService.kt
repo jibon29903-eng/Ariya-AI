@@ -29,7 +29,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.core.AriyaConstants
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.domain.model.ErrorCatalog
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,8 +89,11 @@ class AriyaScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val lang = currentLang()
         when (intent?.action) {
+            AriyaConstants.ACTION_EMERGENCY_STOP_ALL,
             ACTION_STOP -> {
                 _lastError.value = null
+                _lastErrorType.value = null
+                _isSecureScreenBlocked.value = false
                 cleanupProjectionResources()
                 _isSharing.value = false
                 stopForegroundCompat()
@@ -104,12 +110,8 @@ class AriyaScreenCaptureService : Service() {
                 }
 
                 if (resultCode != Activity.RESULT_OK || resultData == null) {
-                    _lastError.value = loc(
-                        lang,
-                        "স্ক্রিন শেয়ারিং অনুমতি পাওয়া যায়নি।",
-                        "Screen sharing permission was not granted.",
-                        "لم يتم منح إذن مشاركة الشاشة."
-                    )
+                    _lastErrorType.value = ErrorType.PROJECTION_DENIED
+                    _lastError.value = ErrorCatalog.resolve(ErrorType.PROJECTION_DENIED, lang).message
                     _isSharing.value = false
                     stopSelf()
                     return START_NOT_STICKY
@@ -200,7 +202,15 @@ class AriyaScreenCaptureService : Service() {
                             if (cropped != tempBitmap) {
                                 tempBitmap.recycle()
                             }
-                            _latestScreenshot.value = cropped
+                            if (isFrameBlackOrBlocked(cropped)) {
+                                _isSecureScreenBlocked.value = true
+                                _lastErrorType.value = ErrorType.SECURE_SCREEN_BLOCKED
+                                _lastError.value = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, lang).message
+                            } else {
+                                _isSecureScreenBlocked.value = false
+                                _lastErrorType.value = null
+                                _latestScreenshot.value = cropped
+                            }
                             lastFrameCapturedAtMs = now
                         }
                     }
@@ -365,7 +375,40 @@ class AriyaScreenCaptureService : Service() {
         private val _lastError = MutableStateFlow<String?>(null)
         val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+        private val _lastErrorType = MutableStateFlow<ErrorType?>(null)
+        val lastErrorType: StateFlow<ErrorType?> = _lastErrorType.asStateFlow()
+
+        private val _isSecureScreenBlocked = MutableStateFlow(false)
+        val isSecureScreenBlocked: StateFlow<Boolean> = _isSecureScreenBlocked.asStateFlow()
+
+        fun isFrameBlackOrBlocked(bitmap: Bitmap): Boolean {
+            if (bitmap.width <= 0 || bitmap.height <= 0) return true
+            val stepX = (bitmap.width / 8).coerceAtLeast(1)
+            val stepY = (bitmap.height / 8).coerceAtLeast(1)
+            var nonBlackSamples = 0
+            var y = stepY / 2
+            while (y < bitmap.height) {
+                var x = stepX / 2
+                while (x < bitmap.width) {
+                    val px = bitmap.getPixel(x, y)
+                    val r = (px shr 16) and 0xFF
+                    val g = (px shr 8) and 0xFF
+                    val b = px and 0xFF
+                    if (r > 6 || g > 6 || b > 6) {
+                        nonBlackSamples++
+                        if (nonBlackSamples >= 2) return false
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            return true
+        }
+
         fun startSharing(context: Context, resultCode: Int, data: Intent) {
+            _isSecureScreenBlocked.value = false
+            _lastErrorType.value = null
+            _lastError.value = null
             val intent = Intent(context, AriyaScreenCaptureService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_RESULT_CODE, resultCode)
@@ -380,10 +423,12 @@ class AriyaScreenCaptureService : Service() {
             }
             runCatching { context.startService(intent) }
             _isSharing.value = false
+            _isSecureScreenBlocked.value = false
         }
 
         fun clearCapturedFrame() {
             _latestScreenshot.value = null
+            _isSecureScreenBlocked.value = false
         }
     }
 }

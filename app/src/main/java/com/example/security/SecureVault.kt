@@ -141,6 +141,36 @@ class SecureVault(private val context: Context) {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    fun setPorcupineAccessKey(accessKey: String): Boolean {
+        val clean = accessKey.trim()
+        if (clean.isEmpty()) return false
+        return runCatching {
+            putEncryptedString(KEY_PORCUPINE_ACCESS, clean)
+            true
+        }.getOrElse {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PORCUPINE_FALLBACK, clean)
+                .apply()
+            true
+        }
+    }
+
+    fun hasPorcupineAccessKey(): Boolean {
+        val encrypted = runCatching { getDecryptedString(KEY_PORCUPINE_ACCESS) }.getOrNull()
+        val fallback = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PORCUPINE_FALLBACK, null)
+        return !encrypted.isNullOrBlank() || !fallback.isNullOrBlank()
+    }
+
+    fun clearPorcupineAccessKey() {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_PORCUPINE_ACCESS)
+            .remove(KEY_PORCUPINE_FALLBACK)
+            .apply()
+    }
+
     fun clearAll() {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -155,3 +185,5 @@ class SecureVault(private val context: Context) {
 
 private const val KEY_APP_LOCK_HASH = "app_lock_pin_hash"
 private const val KEY_APP_LOCK_FALLBACK_HASH = "app_lock_pin_hash_fallback"
+private const val KEY_PORCUPINE_ACCESS = "porcupine_access_key_enc"
+private const val KEY_PORCUPINE_FALLBACK = "porcupine_access_key_fallback"

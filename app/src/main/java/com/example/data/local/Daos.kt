@@ -171,3 +171,48 @@ interface SecurityLogDao {
     @Query("DELETE FROM security_audit_logs")
     suspend fun clearLogs()
 }
+
+@Dao
+interface RoutineDao {
+    @Query("SELECT * FROM routines ORDER BY isEnabled DESC, updatedAt DESC")
+    fun observeRoutines(): Flow<List<RoutineEntity>>
+
+    @Query("SELECT * FROM routines WHERE isEnabled = 1 ORDER BY updatedAt DESC")
+    suspend fun getEnabledRoutinesOnce(): List<RoutineEntity>
+
+    @Query("SELECT COUNT(*) FROM routines")
+    suspend fun countRoutines(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRoutine(routine: RoutineEntity): Long
+
+    @Update
+    suspend fun updateRoutine(routine: RoutineEntity)
+
+    @Query("UPDATE routines SET isEnabled = :enabled, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setRoutineEnabled(id: Long, enabled: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM routines WHERE id = :id")
+    suspend fun deleteRoutine(id: Long)
+
+    @Query("DELETE FROM routines")
+    suspend fun clearAllRoutines()
+}
+
+@Dao
+interface PrivacyLogDao {
+    @Query("SELECT * FROM privacy_usage_logs ORDER BY timestamp DESC LIMIT 120")
+    fun observePrivacyLogs(): Flow<List<PrivacyUsageLogEntity>>
+
+    @Query("SELECT * FROM privacy_usage_logs ORDER BY timestamp DESC LIMIT 120")
+    suspend fun getPrivacyLogsOnce(): List<PrivacyUsageLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPrivacyLog(log: PrivacyUsageLogEntity): Long
+
+    @Query("DELETE FROM privacy_usage_logs WHERE id = :id")
+    suspend fun deletePrivacyLog(id: Long)
+
+    @Query("DELETE FROM privacy_usage_logs")
+    suspend fun clearPrivacyLogs()
+}

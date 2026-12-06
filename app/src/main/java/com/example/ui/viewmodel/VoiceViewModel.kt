@@ -6,12 +6,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
+import com.example.core.AriyaConstants
+import com.example.core.AriyaResult
 import com.example.data.local.ChatMessageEntity
 import com.example.data.preferences.UserPreferences
 import com.example.di.AppContainer
 import com.example.domain.CommandExecutionOutcome
 import com.example.domain.PendingActionConfirmation
 import com.example.domain.SuggestedActionType
+import com.example.domain.brain.CommandOrchestrator
+import com.example.domain.model.AssistantStatus
+import com.example.domain.model.ErrorType
+import com.example.domain.model.PorcupineConfigState
+import com.example.domain.usecase.VoiceConfirmationDecision
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.model.ControlMode
@@ -72,7 +79,14 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     private val _restartListeningSignal = MutableSharedFlow<AppLanguage>(extraBufferCapacity = 1)
     val restartListeningSignal: SharedFlow<AppLanguage> = _restartListeningSignal.asSharedFlow()
 
+    private val _activeErrorType = MutableStateFlow<ErrorType?>(null)
+    val activeErrorType: StateFlow<ErrorType?> = _activeErrorType.asStateFlow()
+
+    private val _porcupineConfig = MutableStateFlow(PorcupineConfigState())
+    val porcupineConfig: StateFlow<PorcupineConfigState> = _porcupineConfig.asStateFlow()
+
     private var activeVoiceJob: Job? = null
+    private var voiceConfirmTimeoutJob: Job? = null
     private var userInterrupted = false
 
     init {
@@ -97,6 +111,83 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
+        viewModelScope.launch {
+            container.preferencesRepository.preferences.collect { prefs ->
+                _porcupineConfig.value = PorcupineConfigState(
+                    hasAccessKey = container.secureVault.hasPorcupineAccessKey(),
+                    ppnFilePath = prefs.porcupinePpnPath
+                )
+            }
+        }
+    }
+
+    fun refreshPorcupineState() {
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            _porcupineConfig.value = PorcupineConfigState(
+                hasAccessKey = container.secureVault.hasPorcupineAccessKey(),
+                ppnFilePath = prefs.porcupinePpnPath
+            )
+        }
+    }
+
+    fun savePorcupineAccessKey(key: String) {
+        if (container.secureVault.setPorcupineAccessKey(key)) {
+            refreshPorcupineState()
+        }
+    }
+
+    fun setPorcupinePpnPath(path: String) {
+        viewModelScope.launch {
+            container.preferencesRepository.setPorcupinePpnPath(path)
+            refreshPorcupineState()
+        }
+    }
+
+    fun clearPorcupineConfig() {
+        container.secureVault.clearPorcupineAccessKey()
+        viewModelScope.launch {
+            container.preferencesRepository.setPorcupinePpnPath("")
+            refreshPorcupineState()
+        }
+    }
+
+    fun setLowBatteryAutoPause(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setLowBatteryAutoPauseWakeWord(enabled)
+        }
+    }
+
+    fun recordMicPrivacyUsage(reason: String) {
+        viewModelScope.launch {
+            container.privacyLogUseCase.record("MIC", reason)
+        }
+    }
+
+    fun emergencyStopAll() {
+        viewModelScope.launch {
+            _pendingConfirmation.value = null
+            voiceConfirmTimeoutJob?.cancel()
+            activeVoiceJob?.cancel()
+            container.emergencyStopAllUseCase()
+            _uiState.value = VoiceUiState.Idle
+        }
+    }
+
+    fun currentAssistantStatus(): AssistantStatus {
+        val speechStatus = speechManager.assistantStatus.value
+        val activeErr = _activeErrorType.value
+        if (speechStatus !is AssistantStatus.Idle) return speechStatus
+        if (activeErr != null) return AssistantStatus.Error(activeErr, recoverable = true)
+        if (_uiState.value is VoiceUiState.Thinking || _uiState.value is VoiceUiState.Streaming) {
+            return AssistantStatus.Processing
+        }
+        return AriyaWakeWordService.toAssistantStatus(container.appContext)
+    }
+
+    fun clearActiveErrorType() {
+        _activeErrorType.value = null
+        speechManager.clearError()
     }
 
     override fun onCleared() {
@@ -128,6 +219,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.preferencesRepository.setWakeWordEnabled(enabled)
             if (enabled) {
+                container.privacyLogUseCase.record("MIC", "Hello ARIYA wake word listening enabled")
                 AriyaWakeWordService.start(container.appContext)
             } else {
                 AriyaWakeWordService.stop(container.appContext)
@@ -181,12 +273,44 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         if (prompt.isEmpty()) return
 
         userInterrupted = false
+        _activeErrorType.value = null
         activeVoiceJob?.cancel()
         speechManager.stopSpeaking()
 
         activeVoiceJob = viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()
+            container.privacyLogUseCase.record("MIC", "Voice query", prompt.take(60))
+
+            // Voice confirmation decision handler when a HIGH-risk action is waiting
+            val pending = _pendingConfirmation.value
+            if (pending != null) {
+                when (container.voiceConfirmationUseCase.parseDecision(prompt)) {
+                    VoiceConfirmationDecision.CONFIRMED -> {
+                        voiceConfirmTimeoutJob?.cancel()
+                        confirmPendingAction(useDirectCall = true)
+                        return@launch
+                    }
+                    VoiceConfirmationDecision.CANCELLED -> {
+                        voiceConfirmTimeoutJob?.cancel()
+                        dismissPendingConfirmation()
+                        val cancelMsg = when (prefs.language) {
+                            AppLanguage.BENGALI -> "অনুরোধটি বাতিল করা হয়েছে।"
+                            AppLanguage.ENGLISH -> "Action cancelled safely."
+                            AppLanguage.ARABIC -> "تم إلغاء الإجراء بأمان."
+                        }
+                        _uiState.value = VoiceUiState.Ready(prompt, cancelMsg)
+                        speakIfEnabled(cancelMsg, prefs)
+                        return@launch
+                    }
+                    VoiceConfirmationDecision.UNCLEAR -> {
+                        voiceConfirmTimeoutJob?.cancel()
+                        dismissPendingConfirmation()
+                    }
+                }
+            }
+
             if (!prefs.micFeatureEnabled) {
+                _activeErrorType.value = ErrorType.MIC_PERMISSION_DENIED
                 val (title, msg) = when (prefs.language) {
                     AppLanguage.BENGALI -> "ভয়েস ফিচার বন্ধ আছে" to "পারমিশন ড্যাশবোর্ডে মাইক্রোফোন ফিচারটি বন্ধ করা আছে। চালু করে আবার চেষ্টা করুন।"
                     AppLanguage.ENGLISH -> "Voice Feature Disabled" to "Microphone feature is turned off in Permission Dashboard. Enable it to continue."
@@ -202,6 +326,47 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
 
             _uiState.value = VoiceUiState.Thinking
             try {
+                // Check Room routines + Offline fallback via V6 CommandOrchestrator first
+                val routineMatch = container.routineRepository.findMatchingRoutine(prompt)
+                if (routineMatch != null) {
+                    val resultMsg = container.manageRoutinesUseCase.runRoutine(routineMatch, prefs)
+                    _uiState.value = VoiceUiState.Ready(prompt, resultMsg)
+                    speakIfEnabled(resultMsg, prefs)
+                    return@launch
+                }
+
+                val isOnline = CommandOrchestrator.isDeviceOnline(container.appContext)
+                if (!isOnline) {
+                    when (val offlineOutcome = container.executeBrainCommandUseCase(prompt, prefs)) {
+                        is AriyaResult.Success -> {
+                            val env = offlineOutcome.data
+                            if (container.commandOrchestrator.isLocalOfflineSupportedAction(env)) {
+                                val legacyIntent = container.moduleRouter.toLegacyIntent(env, prompt)
+                                val routed = container.commandCoordinator.routeIntent(legacyIntent, prefs)
+                                if (routed is CommandExecutionOutcome.Executed) {
+                                    _uiState.value = VoiceUiState.Ready(prompt, routed.messageBn.ifBlank { env.spokenReply })
+                                    speakIfEnabled(routed.messageBn.ifBlank { env.spokenReply }, prefs)
+                                    routed.routeToNavigate?.let { _pendingRoute.value = it }
+                                    return@launch
+                                }
+                            }
+                            _activeErrorType.value = ErrorType.NETWORK_OFFLINE
+                            val offlineMsg = com.example.domain.model.ErrorCatalog.resolve(ErrorType.NETWORK_OFFLINE, prefs.language).message
+                            _uiState.value = VoiceUiState.Error(offlineMsg, prompt)
+                            speakIfEnabled(offlineMsg, prefs)
+                            return@launch
+                        }
+                        is AriyaResult.Error -> {
+                            _activeErrorType.value = offlineOutcome.errorType
+                            val offlineMsg = com.example.domain.model.ErrorCatalog.resolve(offlineOutcome.errorType, prefs.language).message
+                            _uiState.value = VoiceUiState.Error(offlineMsg, prompt)
+                            speakIfEnabled(offlineMsg, prefs)
+                            return@launch
+                        }
+                        is AriyaResult.Loading -> Unit
+                    }
+                }
+
                 if (_voiceCommandModeEnabled.value) {
                     when (val outcome = container.commandCoordinator.processCommand(prompt, prefs)) {
                         is CommandExecutionOutcome.Executed -> {
@@ -214,9 +379,11 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                         }
                         is CommandExecutionOutcome.NeedsConfirmation -> {
                             _pendingConfirmation.value = outcome.confirmation
-                            val notice = confirmationVoicePrompt(outcome.confirmation, prefs.language)
-                            _uiState.value = VoiceUiState.Ready(prompt, notice)
-                            speakIfEnabled(notice, prefs)
+                            val baseNotice = confirmationVoicePrompt(outcome.confirmation, prefs.language)
+                            val voiceConfirmNotice = container.voiceConfirmationUseCase.promptForAction(baseNotice, prefs.language)
+                            _uiState.value = VoiceUiState.Ready(prompt, voiceConfirmNotice)
+                            speakIfEnabled(voiceConfirmNotice, prefs)
+                            startVoiceConfirmationAutoCancel(prefs.language)
                             return@launch
                         }
                         is CommandExecutionOutcome.BlockedByModeOrPermission -> {
@@ -242,6 +409,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                 streamConversationalReply(prompt, prefs)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Voice AI timed out", e)
+                _activeErrorType.value = ErrorType.GEMINI_TIMEOUT
                 val msg = when (prefs.language) {
                     AppLanguage.BENGALI -> "উত্তর আসতে সময় বেশি লাগছে। আবার বলুন।"
                     AppLanguage.ARABIC -> "انتهت مهلة الطلب. حاول مرة أخرى."
@@ -279,7 +447,8 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
             voicePersona = prefs.voicePersona,
             memories = memories,
             userName = prefs.displayUserName(replyLang),
-            modelProfile = prefs.aiModelProfile
+            modelProfile = prefs.aiModelProfile,
+            uiLanguage = prefs.language
         ).collect { event ->
             when (event) {
                 is StreamChunkEvent.Delta -> {
@@ -336,7 +505,8 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
             bitmap = bitmap,
             userQuestion = visionPrompt,
             language = replyLang,
-            moduleId = AriyaModuleId.SCREEN_INTELLIGENCE
+            moduleId = AriyaModuleId.SCREEN_INTELLIGENCE,
+            uiLanguage = prefs.language
         ).collect { event ->
             when (event) {
                 is StreamChunkEvent.Delta -> _uiState.value = VoiceUiState.Streaming(event.accumulatedText)
@@ -404,7 +574,24 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun dismissPendingConfirmation() {
+        voiceConfirmTimeoutJob?.cancel()
         _pendingConfirmation.value = null
+    }
+
+    private fun startVoiceConfirmationAutoCancel(language: AppLanguage) {
+        voiceConfirmTimeoutJob?.cancel()
+        voiceConfirmTimeoutJob = viewModelScope.launch {
+            delay(AriyaConstants.VOICE_CONFIRM_TIMEOUT_MS)
+            if (_pendingConfirmation.value != null) {
+                _pendingConfirmation.value = null
+                val msg = when (language) {
+                    AppLanguage.BENGALI -> "নিরাপত্তার জন্য নীরবতায় নিশ্চিতকরণ বাতিল করা হয়েছে।"
+                    AppLanguage.ENGLISH -> "No confirmation heard — action cancelled safely."
+                    AppLanguage.ARABIC -> "لم يُسمع تأكيد — تم إلغاء الإجراء بأمان."
+                }
+                _uiState.value = VoiceUiState.Ready("Timeout", msg)
+            }
+        }
     }
 
     fun switchToAdvancedMode() {

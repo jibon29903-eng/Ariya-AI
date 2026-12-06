@@ -24,13 +24,17 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +93,7 @@ fun SettingsScreen(
     onSetMemoryEnabled: (Boolean) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
     onSetFloatingBubbleEnabled: (Boolean) -> Unit,
+    onEmergencyStopAll: () -> Unit = {},
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -531,6 +536,29 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onNavigate(AriyaRoutes.ROUTINES) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_open_routines")
+                        ) {
+                            Icon(Icons.Filled.Schedule, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(ext.routinesTitle, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigate(AriyaRoutes.PRIVACY_LOG) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_open_privacy_log")
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(ext.privacyLogTitle, maxLines = 1)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { onNavigate(AriyaRoutes.PERMISSIONS_DASHBOARD) },
                         modifier = Modifier
@@ -549,6 +577,19 @@ fun SettingsScreen(
                         Icon(Icons.Filled.Extension, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.pluginsTitle)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onEmergencyStopAll,
+                        colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.CrimsonError),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_emergency_stop_button")
+                    ) {
+                        Icon(Icons.Filled.Emergency, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.emergencyStopLabel)
                     }
                 }
             }

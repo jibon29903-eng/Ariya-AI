@@ -66,6 +66,7 @@ import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
 import com.example.ui.navigation.AriyaRoutes
+import com.example.ui.theme.AriyaTheme
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 
@@ -178,6 +179,58 @@ fun PermissionsDashboardScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.emergencyStopLabel)
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate(AriyaRoutes.PRIVACY_LOG) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("permissions_open_privacy_log_button")
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            loc(
+                                "প্রাইভেসি ও সেন্সর ব্যবহারের লগ দেখুন",
+                                "Open Privacy & Sensor Usage Log",
+                                "فتح سجل الخصوصية واستخدام الحساسات"
+                            )
+                        )
+                    }
+                }
+            }
+
+            item {
+                FuturisticCard {
+                    Text(
+                        text = loc(
+                            "Android ভার্সন পারমিশন ও সীমাবদ্ধতা ম্যাট্রিক্স (V6.0)",
+                            "Android Version Permission & Policy Matrix (V6.0)",
+                            "مصفوفة أذونات أندرويد والسياسات (V6.0)"
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = AriyaTheme.colors.goldLight
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = loc(
+                            "• Android 13+ (API 33+): ফোরগ্রাউন্ড সার্ভিস দেখাতে POST_NOTIFICATIONS প্রয়োজন।\n" +
+                                "• Android 14+ (API 34+): মাইক ও স্ক্রিন শেয়ারের জন্য আলাদা foregroundServiceType (microphone / mediaProjection) ও প্রতি সেশনে MediaProjection সম্মতি প্রযোজ্য। ব্যাংকিং/OTP স্ক্রিনে FLAG_SECURE স্বয়ংক্রিয়ভাবে ব্লক করে।\n" +
+                                "• Google Play নীতিমালা: QUERY_ALL_PACKAGES ও PACKAGE_USAGE_STATS সীমাবদ্ধ হওয়ায় ARIYA শুধু অনুমোদিত লঞ্চার অ্যাপ তালিকা (<queries>) ও ব্যবহারকারীর চালু করা Accessibility সার্ভিস ব্যবহার করে।\n" +
+                                "• OEM ব্যাটারি ও অফলাইন বাংলা: Xiaomi/Oppo/Vivo/Samsung ফোনে ব্যাকগ্রাউন্ড সার্ভিস থামতে পারে এবং অফলাইন বাংলা ভয়েস Google Speech প্যাকের ওপর নির্ভরশীল।",
+                            "• Android 13+ (API 33+): POST_NOTIFICATIONS is required for visible foreground status.\n" +
+                                "• Android 14+ (API 34+): Separate foregroundServiceType (microphone / mediaProjection) and per-session MediaProjection consent apply. FLAG_SECURE banking/OTP screens are automatically blocked.\n" +
+                                "• Google Play Policy: QUERY_ALL_PACKAGES and PACKAGE_USAGE_STATS are restricted, so ARIYA only uses launcher <queries> and optional user-enabled Accessibility.\n" +
+                                "• OEM Battery & Offline Bengali: Xiaomi/Oppo/Vivo/Samsung phones may kill background services, and offline Bengali STT depends on device Google Speech language packs.",
+                            "• أندرويد ١٣+: إذن الإشعارات مطلوب لإظهار خدمات المقدمة.\n" +
+                                "• أندرويد ١٤+: يتطلب نوع خدمة مقدمة منفصل للميكروفون ومشاركة الشاشة مع حظر تلقائي للشاشات المحمية FLAG_SECURE.\n" +
+                                "• سياسات Google Play: لا نستخدم أذونات QUERY_ALL_PACKAGES أو PACKAGE_USAGE_STATS المقيدة، ونعتمد على استعلامات المشغل وخدمة إمكانية الوصول الاختيارية.\n" +
+                                "• بطارية الأجهزة واللغة: قد توقف بعض الشركات الخدمات في الخلفية وتعتمد ميزة الإملاء البنغالي بدون إنترنت على حزم الصوت في الجهاز."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

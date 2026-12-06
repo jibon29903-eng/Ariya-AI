@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         PluginStateEntity::class,
         CustomShortcutEntity::class,
-        SecurityAuditLogEntity::class
+        SecurityAuditLogEntity::class,
+        RoutineEntity::class,
+        PrivacyUsageLogEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AriyaDatabase : RoomDatabase() {
@@ -31,6 +33,8 @@ abstract class AriyaDatabase : RoomDatabase() {
     abstract fun pluginDao(): PluginDao
     abstract fun shortcutDao(): ShortcutDao
     abstract fun securityLogDao(): SecurityLogDao
+    abstract fun routineDao(): RoutineDao
+    abstract fun privacyLogDao(): PrivacyLogDao
 
     companion object {
         @Volatile
@@ -67,6 +71,37 @@ abstract class AriyaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `routines` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `triggerPhrase` TEXT NOT NULL,
+                        `targetLanguageCode` TEXT NOT NULL,
+                        `readTimeAndWeatherInfo` INTEGER NOT NULL,
+                        `appNamesCsv` TEXT NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `privacy_usage_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `sensorType` TEXT NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `detail` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AriyaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -74,7 +109,7 @@ abstract class AriyaDatabase : RoomDatabase() {
                     AriyaDatabase::class.java,
                     "ariya_ai_database"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

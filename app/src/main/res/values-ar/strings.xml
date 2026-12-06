@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Ariya AI</string>
+    <string name="accessibility_service_description">مساعد إمكانية الوصول المتقدم من ARIYA AI: يفحص أزرار الشاشة وحقول الإدخال فقط عندما تقوم بتفعيل الوضع المتقدم صراحةً، مع زر إيقاف طارئ متاح دائمًا.</string>
+    <string name="floating_bubble_description">الفقاعة العائمة من ARIYA AI: اختصار اختياري قابل للتحريك فوق التطبيقات مع أزرار إغلاق وتصغير واضحة.</string>
+    <string name="unknown_command_prompt">لم أفهم ذلك. يرجى إعادة المحاولة بوضوح.</string>
+    <string name="emergency_stop_label">إيقاف طارئ</string>
+</resources>

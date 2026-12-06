@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
 import com.example.di.AppContainer
 import com.example.domain.PendingActionConfirmation
+import com.example.domain.model.ErrorCatalog
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.model.ControlMode
@@ -31,6 +33,8 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     val isSharing: StateFlow<Boolean> = AriyaScreenCaptureService.isSharing
     val latestScreenshot = AriyaScreenCaptureService.latestScreenshot
     val captureError = AriyaScreenCaptureService.lastError
+    val captureErrorType = AriyaScreenCaptureService.lastErrorType
+    val isSecureScreenBlocked: StateFlow<Boolean> = AriyaScreenCaptureService.isSecureScreenBlocked
 
     val isAccessibilityConnected: StateFlow<Boolean> = AriyaAccessibilityService.isServiceConnected
     val isEmergencyStopped: StateFlow<Boolean> = AriyaAccessibilityService.isEmergencyStopped
@@ -70,6 +74,7 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     fun startScreenSharing(context: Context, resultCode: Int, data: Intent) {
         AriyaScreenCaptureService.startSharing(context, resultCode, data)
         viewModelScope.launch {
+            container.privacyLogUseCase.record("SCREEN", "MediaProjection Screen Share started", "User approved MediaProjection capture")
             val lang = container.preferencesRepository.preferences.first().language
             _actionFeedback.value = loc(
                 lang,
@@ -183,10 +188,15 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     }
 
     private suspend fun analyzeCurrentScreenInternal(customQuestion: String, translateArabicOnly: Boolean) {
-        val frame = latestScreenshot.value ?: return
         val prefs = container.preferencesRepository.preferences.first()
         val uiLang = prefs.language
         val aiLang = prefs.aiResponseLanguage
+        if (AriyaScreenCaptureService.isSecureScreenBlocked.value) {
+            _analysisError.value = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, uiLang).message
+            container.privacyLogUseCase.record("SCREEN", "FLAG_SECURE screen blocked", "Blocked capture/automation on protected screen")
+            return
+        }
+        val frame = latestScreenshot.value ?: return
         if (!prefs.screenShareFeatureEnabled) {
             _analysisError.value = loc(
                 uiLang,
@@ -196,6 +206,7 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
             )
             return
         }
+        container.privacyLogUseCase.record("SCREEN", "Screen AI analysis", customQuestion.ifBlank { if (translateArabicOnly) "Translate screen Arabic" else "Explain screen" })
         _isAnalyzing.value = true
         _analysisError.value = null
         _analysisOutput.value = ""
@@ -272,14 +283,14 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
             val lang = container.preferencesRepository.preferences.first().language
             val service = AriyaAccessibilityService.instance
             if (service == null) {
-                _actionFeedback.value = loc(
-                    lang,
-                    "অ্যাক্সেসিবিলিটি সার্ভিস চালু নেই। Android Settings থেকে ARIYA AI চালু করুন।",
-                    "Accessibility Service is not active. Enable ARIYA AI in Android Settings.",
-                    "خدمة إمكانية الوصول غير مفعلة. فعّل ARIYA AI من إعدادات أندرويد."
-                )
+                _actionFeedback.value = ErrorCatalog.resolve(ErrorType.ACCESSIBILITY_DISABLED, lang).message
                 return@launch
             }
+            if (AriyaScreenCaptureService.isSecureScreenBlocked.value) {
+                _actionFeedback.value = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, lang).message
+                return@launch
+            }
+            container.privacyLogUseCase.record("ACCESSIBILITY", "Inspect screen UI nodes", "User requested accessibility inspection")
             val nodes = service.inspectVisibleNodes()
             _actionFeedback.value = if (nodes.isEmpty()) {
                 loc(lang, "দৃশ্যমান কোনো বাটন বা ইনপুট পাওয়া যায়নি।", "No accessible UI elements found.", "لم يتم العثور على عناصر واجهة مستخدم.")
@@ -292,16 +303,16 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     fun scrollScreen(scrollDown: Boolean) {
         viewModelScope.launch {
             val lang = container.preferencesRepository.preferences.first().language
-            val service = AriyaAccessibilityService.instance
-            if (service == null) {
-                _actionFeedback.value = loc(
-                    lang,
-                    "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।",
-                    "Accessibility Service is not connected.",
-                    "خدمة إمكانية الوصول غير متصلة."
-                )
+            if (AriyaScreenCaptureService.isSecureScreenBlocked.value) {
+                _actionFeedback.value = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, lang).message
                 return@launch
             }
+            val service = AriyaAccessibilityService.instance
+            if (service == null) {
+                _actionFeedback.value = ErrorCatalog.resolve(ErrorType.ACCESSIBILITY_DISABLED, lang).message
+                return@launch
+            }
+            container.privacyLogUseCase.record("ACCESSIBILITY", if (scrollDown) "Scroll down" else "Scroll up")
             val (_, msg) = service.scrollScreen(scrollDown)
             _actionFeedback.value = msg
         }
@@ -359,16 +370,14 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
 
     fun triggerEmergencyStop(context: Context) {
         stopLiveGuide()
-        AriyaScreenCaptureService.stopSharing(context)
-        AriyaAccessibilityService.triggerEmergencyStop()
-        speechManager.interruptAll()
         viewModelScope.launch {
+            container.emergencyStopAllUseCase()
             val lang = container.preferencesRepository.preferences.first().language
             _actionFeedback.value = loc(
                 lang,
-                "ইমার্জেন্সি স্টপ: স্ক্রিন শেয়ারিং, ভয়েস এবং সব অ্যাক্সেসিবিলিটি অ্যাকশন বন্ধ করা হয়েছে।",
-                "Emergency Stop: Screen sharing, voice, and accessibility actions halted.",
-                "إيقاف طارئ: تم إيقاف مشاركة الشاشة والصوت وإجراءات إمكانية الوصول."
+                "ইমার্জেন্সি স্টপ: স্ক্রিন শেয়ারিং, ভয়েস, বাবল এবং সব অ্যাক্সেসিবিলিটি অ্যাকশন বন্ধ করা হয়েছে।",
+                "Emergency Stop: Screen sharing, voice, bubble, and accessibility actions halted.",
+                "إيقاف طارئ: تم إيقاف مشاركة الشاشة والصوت والفقاعة وإجراءات إمكانية الوصول."
             )
         }
     }

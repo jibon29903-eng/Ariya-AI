@@ -173,15 +173,15 @@ class GameAssistantManager(
         val gameContext = if (gameName != null) "Active game context: $gameName. " else ""
         return if (focusOnMission) {
             when (aiLanguage) {
-                AppLanguage.BENGALI -> "${gameContext}এই গেম স্ক্রিনের মিশন, উদ্দেশ্য, সতর্কতা বা মেনুগুলো সহজ বাংলায় বুঝিয়ে বলো এবং এখন কী করলে ভালো হবে তা নিরাপদভাবে বলো। কোনো চিট বা অনৈতিক হ্যাক পরামর্শ দেবে না।"
-                AppLanguage.ENGLISH -> "${gameContext}Read the current game screen mission, objectives, HUD, and menus, and explain clearly what the player should do next. Never suggest cheats, hacks, or anti-cheat bypasses."
-                AppLanguage.ARABIC -> "${gameContext}اقرأ مهمة اللعبة الحالية والأهداف والقوائم على الشاشة واشرح بوضوح ماذا يجب على اللاعب فعله الآن، دون أي غش أو اختراق."
+                AppLanguage.BENGALI -> "${gameContext}এই গেম স্ক্রিন দেখে ঠিক ৩টি অংশে সহজ বাংলায় গাইড দাও (কোনো চিট বা হ্যাক বলবে না):\nলক্ষ্য: (এই মুহূর্তে কী অর্জন করতে হবে)\nপরের ধাপ: (এখন নিরাপদভাবে কী করতে হবে)\nসতর্কতা: (কোনো বিপদ বা ভুল এড়ানোর পরামর্শ)"
+                AppLanguage.ENGLISH -> "${gameContext}Analyze this game screen and answer strictly in 3 short labeled lines (never suggest cheats or hacks):\nGoal: (current objective)\nNext Step: (clear safe action)\nWarning: (hazard or caution)"
+                AppLanguage.ARABIC -> "${gameContext}اقرأ شاشة اللعبة وأجب بالضبط في ٣ أسطر واضحة (دون أي غش):\nالهدف: (الهدف الحالي)\nالخطوة التالية: (أفضل خطوة آمنة الآن)\nتحذير: (تنبيه أو خطر يجب تجنبه)"
             }
         } else {
             when (aiLanguage) {
-                AppLanguage.BENGALI -> "${gameContext}এই গেম স্ক্রিনে থাকা সকল লেখা, বাটন, সেটিংস ও আইকন সহজ বাংলায় বুঝিয়ে বলো। বিদেশি বা আরবি লেখা থাকলে অনুবাদ করো।"
-                AppLanguage.ENGLISH -> "${gameContext}Explain everything visible on this game screen—menus, HUD indicators, settings, and text—in clear simple steps."
-                AppLanguage.ARABIC -> "${gameContext}اشرح كل ما يظهر على شاشة اللعبة من قوائم وعناصر وإعدادات ونصوص بوضوح."
+                AppLanguage.BENGALI -> "${gameContext}এই গেম স্ক্রিনের মেনু, লেখা ও বাটন বুঝে ঠিক ৩টি অংশে বলো:\nলক্ষ্য: (স্ক্রিনের মূল উদ্দেশ্য)\nপরের ধাপ: (কোন বাটন বা অপশন চাপলে কী হবে)\nসতর্কতা: (খেয়াল রাখার মতো বিষয় বা বিদেশি লেখার অর্থ)"
+                AppLanguage.ENGLISH -> "${gameContext}Explain this game screen strictly in 3 labeled lines:\nGoal: (purpose of this screen)\nNext Step: (which menu or control to use)\nWarning: (key caution or translated text)"
+                AppLanguage.ARABIC -> "${gameContext}اشرح شاشة اللعبة بالضبط في ٣ أسطر واضحة:\nالهدف: (الغرض من الشاشة)\nالخطوة التالية: (القائمة أو الزر المناسب)\nتحذير: (ملاحظة مهمة أو ترجمة النصوص)"
             }
         }
     }

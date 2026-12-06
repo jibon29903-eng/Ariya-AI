@@ -1,8 +1,11 @@
 package com.example
 
 import com.example.ai.AriyaBrain
+import com.example.domain.LocalizedStrings
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AiModelProfile
+import com.example.model.AppLanguage
+import com.example.model.AriyaModuleId
 import com.example.model.CommandIntentType
 import com.example.model.ControlMode
 import com.example.security.SensitiveDataFilter
@@ -13,6 +16,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 class ExampleUnitTest {
     @Test
@@ -76,5 +82,157 @@ class ExampleUnitTest {
 
         AriyaAccessibilityService.clearEmergencyStop()
         assertFalse(AriyaAccessibilityService.isEmergencyStopped.value)
+    }
+
+    @Test
+    fun systemInstruction_injectsDeviceClockDateAcrossChatVoiceAndGamePaths() {
+        val brain = AriyaBrain()
+        val now = Calendar.getInstance()
+        val expectedIsoDate = String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            now.get(Calendar.YEAR),
+            now.get(Calendar.MONTH) + 1,
+            now.get(Calendar.DAY_OF_MONTH)
+        )
+        val expectedBnLine = LocalizedStrings.formatCurrentDateLine(AppLanguage.BENGALI, now)
+        val expectedEnLine = LocalizedStrings.formatCurrentDateLine(AppLanguage.ENGLISH, now)
+
+        val chatPrompt = brain.buildSystemInstruction(
+            moduleId = AriyaModuleId.CHAT_AI,
+            language = AppLanguage.BENGALI,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = "Friend"
+        )
+        assertTrue(chatPrompt.contains(expectedIsoDate))
+        assertTrue(chatPrompt.contains(expectedBnLine))
+        assertTrue(chatPrompt.contains(expectedEnLine))
+
+        val voicePrompt = brain.buildSystemInstruction(
+            moduleId = AriyaModuleId.VOICE_AI,
+            language = AppLanguage.ENGLISH,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = "Friend"
+        )
+        assertTrue(voicePrompt.contains(expectedIsoDate))
+        assertTrue(voicePrompt.contains(expectedEnLine))
+
+        val gamePrompt = brain.buildSystemInstruction(
+            moduleId = AriyaModuleId.GAME_ASSISTANT,
+            language = AppLanguage.ARABIC,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = "Friend"
+        )
+        assertTrue(gamePrompt.contains(expectedIsoDate))
+        assertTrue(gamePrompt.contains(LocalizedStrings.formatCurrentDateLine(AppLanguage.ARABIC, now)))
+
+        val riyadhDec6 = Calendar.getInstance(TimeZone.getTimeZone("Asia/Riyadh")).apply {
+            set(2026, Calendar.DECEMBER, 6, 12, 0, 0)
+        }
+        val bnRiyadhPrompt = brain.buildSystemInstruction(
+            moduleId = AriyaModuleId.CHAT_AI,
+            language = AppLanguage.BENGALI,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = "Friend",
+            uiLanguage = AppLanguage.BENGALI,
+            now = riyadhDec6
+        )
+        assertTrue(bnRiyadhPrompt.contains("আজ রবিবার, ৬ ডিসেম্বর ২০২৬ (Asia/Riyadh)"))
+        assertTrue(bnRiyadhPrompt.contains("Today is Sunday, 6 December 2026 (Asia/Riyadh)"))
+
+        val bengaliRegex = Regex("[\\u0980-\\u09FF]")
+        val enRiyadhPrompt = brain.buildSystemInstruction(
+            moduleId = AriyaModuleId.CHAT_AI,
+            language = AppLanguage.ENGLISH,
+            voicePersona = null,
+            memories = emptyList(),
+            userName = "Friend",
+            uiLanguage = AppLanguage.ENGLISH,
+            now = riyadhDec6
+        )
+        assertTrue(enRiyadhPrompt.contains("Today is Sunday, 6 December 2026 (Asia/Riyadh)"))
+        assertFalse(bengaliRegex.containsMatchIn(enRiyadhPrompt))
+    }
+
+    @Test
+    fun ageCalculation_from1965_12_27_yields60On2026_12_06_and61AfterDec27() {
+        val tz = TimeZone.getTimeZone("Asia/Riyadh")
+
+        val dec6 = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 6, 12, 0, 0)
+        }
+        assertEquals(60, LocalizedStrings.calculateCompletedAge(1965, 12, 27, dec6))
+
+        val dec27 = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 27, 12, 0, 0)
+        }
+        assertEquals(61, LocalizedStrings.calculateCompletedAge(1965, 12, 27, dec27))
+
+        val dec28 = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.DECEMBER, 28, 12, 0, 0)
+        }
+        assertEquals(61, LocalizedStrings.calculateCompletedAge(1965, 12, 27, dec28))
+    }
+
+    @Test
+    fun errorCatalog_coversAll20TypesWithoutBengaliLeakageInEnOrAr() {
+        val bengaliRegex = Regex("[\\u0980-\\u09FF]")
+        assertEquals(20, com.example.domain.model.ErrorType.entries.size)
+
+        com.example.domain.model.ErrorType.entries.forEach { errorType ->
+            AppLanguage.entries.forEach { lang ->
+                val p = com.example.domain.model.ErrorCatalog.resolve(errorType, lang)
+                assertTrue("Blank message for $errorType in $lang", p.message.isNotBlank())
+                assertTrue("Blank actionLabel for $errorType in $lang", p.actionLabel.isNotBlank())
+                if (lang != AppLanguage.BENGALI) {
+                    assertFalse(
+                        "Bengali char leaked in ErrorCatalog($errorType, $lang): ${p.message}",
+                        bengaliRegex.containsMatchIn(p.message + " " + p.actionLabel)
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun voiceConfirmationUseCase_handlesYesNoAndSilenceSafely() {
+        val useCase = com.example.domain.usecase.VoiceConfirmationUseCase()
+        assertEquals(
+            com.example.domain.usecase.VoiceConfirmationDecision.CONFIRMED,
+            useCase.parseDecision("হ্যাঁ")
+        )
+        assertEquals(
+            com.example.domain.usecase.VoiceConfirmationDecision.CONFIRMED,
+            useCase.parseDecision("Yes confirm")
+        )
+        assertEquals(
+            com.example.domain.usecase.VoiceConfirmationDecision.CANCELLED,
+            useCase.parseDecision("না")
+        )
+        assertEquals(
+            com.example.domain.usecase.VoiceConfirmationDecision.CANCELLED,
+            useCase.parseDecision("")
+        )
+        assertEquals(
+            com.example.domain.usecase.VoiceConfirmationDecision.CANCELLED,
+            useCase.parseDecision(null)
+        )
+    }
+
+    @Test
+    fun gameVisualGuide_parsesThreePartStructureCleanly() {
+        val rawBn = """
+            লক্ষ্য: লাল ডোরাকাটা টাইলস মিলিয়ে স্কোর বাড়ানো
+            পরের ধাপ: বাম দিকের নীল রত্নটি ডানে সরান
+            সতর্কতা: সীমিত মুভ বাকি আছে, আগে নিচের সারি দেখুন
+        """.trimIndent()
+        val guide = com.example.domain.model.GameVisualGuide.fromVisionResponse(rawBn, AppLanguage.BENGALI)
+        assertEquals("লাল ডোরাকাটা টাইলস মিলিয়ে স্কোর বাড়ানো", guide.goal)
+        assertEquals("বাম দিকের নীল রত্নটি ডানে সরান", guide.nextStep)
+        assertEquals("সীমিত মুভ বাকি আছে, আগে নিচের সারি দেখুন", guide.warning)
     }
 }

@@ -1,6 +1,7 @@
 package com.example.domain
 
 import com.example.model.AppLanguage
+import java.util.Calendar
 
 /**
  * Central V4.0 localization strings for Bengali, English, and Arabic.
@@ -135,7 +136,7 @@ object LocalizedStrings {
             navSettings = "সেটিংস",
             navScreen = "স্ক্রিন",
             navMemory = "মেমোরি",
-            appHeaderVersion = "ARIYA AI V5.0",
+            appHeaderVersion = "ARIYA AI V6.0",
             welcomeBack = "আসসালামু আলাইকুম",
             homeGreetingFull = "আসসালামু আলাইকুম! আমি ARIYA AI। কীভাবে সাহায্য করতে পারি?",
             ariyaSubtitle = "আমি আরিয়া AI — আপনার ব্যক্তিগত স্মার্ট সহায়ক",
@@ -254,7 +255,7 @@ object LocalizedStrings {
             navSettings = "Settings",
             navScreen = "Screen",
             navMemory = "Memory",
-            appHeaderVersion = "ARIYA AI V5.0",
+            appHeaderVersion = "ARIYA AI V6.0",
             welcomeBack = "Welcome back",
             homeGreetingFull = "Assalamu Alaikum! I am ARIYA AI. How can I help you today?",
             ariyaSubtitle = "I am ARIYA AI — your private intelligent assistant",
@@ -373,7 +374,7 @@ object LocalizedStrings {
             navSettings = "الإعدادات",
             navScreen = "الشاشة",
             navMemory = "الذاكرة",
-            appHeaderVersion = "ARIYA AI V5.0",
+            appHeaderVersion = "ARIYA AI V6.0",
             welcomeBack = "مرحبًا بك",
             homeGreetingFull = "السلام عليكم! أنا ARIYA AI. كيف يمكنني مساعدتك اليوم؟",
             ariyaSubtitle = "أنا أريا AI — مساعدك الشخصي الذكي والآمن",
@@ -483,5 +484,70 @@ object LocalizedStrings {
             voiceGoToPermissions = "فتح لوحة الأذونات",
             voiceMicPermissionNeeded = "يرجى منح إذن الميكروفون (RECORD_AUDIO) لاستخدام المساعد الصوتي."
         )
+    }
+
+    private val bnWeekdays = arrayOf(
+        "রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"
+    )
+    private val enWeekdays = arrayOf(
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+    )
+    private val arWeekdays = arrayOf(
+        "الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"
+    )
+
+    private val bnMonths = arrayOf(
+        "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    )
+    private val enMonths = arrayOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+    private val arMonths = arrayOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+
+    private fun toBengaliDigits(value: Int): String =
+        value.toString().map { ch -> if (ch in '0'..'9') ('০' + (ch - '0')) else ch }.joinToString("")
+
+    private fun toArabicDigits(value: Int): String =
+        value.toString().map { ch -> if (ch in '0'..'9') ('\u0660' + (ch - '0')) else ch }.joinToString("")
+
+    fun formatCurrentDateLine(
+        language: AppLanguage,
+        calendar: Calendar = Calendar.getInstance()
+    ): String {
+        val weekdayIdx = (calendar.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
+        val day = calendar.get(Calendar.DAY_OF_MONTH)
+        val monthIdx = calendar.get(Calendar.MONTH).coerceIn(0, 11)
+        val year = calendar.get(Calendar.YEAR)
+        val tzId = calendar.timeZone.id.ifBlank { "Asia/Riyadh" }
+
+        return when (language) {
+            AppLanguage.BENGALI ->
+                "আজ ${bnWeekdays[weekdayIdx]}, ${toBengaliDigits(day)} ${bnMonths[monthIdx]} ${toBengaliDigits(year)} ($tzId)"
+            AppLanguage.ENGLISH ->
+                "Today is ${enWeekdays[weekdayIdx]}, $day ${enMonths[monthIdx]} $year ($tzId)"
+            AppLanguage.ARABIC ->
+                "اليوم هو ${arWeekdays[weekdayIdx]}، ${toArabicDigits(day)} ${arMonths[monthIdx]} ${toArabicDigits(year)} ($tzId)"
+        }
+    }
+
+    fun calculateCompletedAge(
+        birthYear: Int,
+        birthMonth: Int,
+        birthDay: Int,
+        asOf: Calendar = Calendar.getInstance()
+    ): Int {
+        val currentYear = asOf.get(Calendar.YEAR)
+        val currentMonth = asOf.get(Calendar.MONTH) + 1
+        val currentDay = asOf.get(Calendar.DAY_OF_MONTH)
+        var age = currentYear - birthYear
+        if (currentMonth < birthMonth || (currentMonth == birthMonth && currentDay < birthDay)) {
+            age -= 1
+        }
+        return age.coerceAtLeast(0)
     }
 }

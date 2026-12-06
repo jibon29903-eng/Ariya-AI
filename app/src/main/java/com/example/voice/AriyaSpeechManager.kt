@@ -11,6 +11,8 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.domain.model.AssistantStatus
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import com.example.model.VoicePersona
 import com.example.service.AriyaWakeWordService
@@ -58,6 +60,12 @@ class AriyaSpeechManager(private val context: Context) {
     private val _speechError = MutableStateFlow<String?>(null)
     val speechError: StateFlow<String?> = _speechError.asStateFlow()
 
+    private val _lastErrorType = MutableStateFlow<ErrorType?>(null)
+    val lastErrorType: StateFlow<ErrorType?> = _lastErrorType.asStateFlow()
+
+    private val _assistantStatus = MutableStateFlow<AssistantStatus>(AssistantStatus.Idle)
+    val assistantStatus: StateFlow<AssistantStatus> = _assistantStatus.asStateFlow()
+
     private var speechRecognizer: SpeechRecognizer? = null
     private var recognizerLanguage: AppLanguage? = null
     private var tts: TextToSpeech? = null
@@ -94,11 +102,17 @@ class AriyaSpeechManager(private val context: Context) {
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             _isSpeaking.value = true
+                            if (!_isListening.value) {
+                                _assistantStatus.value = AssistantStatus.Speaking
+                            }
                         }
 
                         override fun onDone(utteranceId: String?) {
                             if (utteranceId == null || utteranceId == lastQueuedUtteranceId) {
                                 _isSpeaking.value = false
+                                if (!_isListening.value && _lastErrorType.value == null) {
+                                    _assistantStatus.value = AssistantStatus.Idle
+                                }
                                 onSpeechCycleComplete?.invoke()
                             }
                         }
@@ -107,6 +121,8 @@ class AriyaSpeechManager(private val context: Context) {
                         override fun onError(utteranceId: String?) {
                             if (utteranceId == null || utteranceId == lastQueuedUtteranceId) {
                                 _isSpeaking.value = false
+                                _lastErrorType.value = ErrorType.TTS_NOT_AVAILABLE
+                                _assistantStatus.value = AssistantStatus.Error(ErrorType.TTS_NOT_AVAILABLE, recoverable = true)
                             }
                         }
                     })
@@ -116,6 +132,8 @@ class AriyaSpeechManager(private val context: Context) {
             Log.e(TAG, "Failed to initialize TextToSpeech", e)
         }
     }
+
+    fun isTtsAvailable(): Boolean = isTtsReady
 
     fun isRecognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context)
@@ -128,6 +146,8 @@ class AriyaSpeechManager(private val context: Context) {
                 isRecognitionInFlight = true
                 _isListening.value = true
                 _isReconnecting.value = false
+                _lastErrorType.value = null
+                _assistantStatus.value = AssistantStatus.Recording
             }
 
             override fun onBeginningOfSpeech() {}
@@ -196,6 +216,10 @@ class AriyaSpeechManager(private val context: Context) {
         _consecutiveFailures.value = 0
         _isReconnecting.value = false
         _speechError.value = null
+        _lastErrorType.value = null
+        if (!_isSpeaking.value && !_isListening.value) {
+            _assistantStatus.value = AssistantStatus.Idle
+        }
     }
 
     internal fun handleRecognitionError(error: Int) {
@@ -206,13 +230,17 @@ class AriyaSpeechManager(private val context: Context) {
 
         if (userRequestedStop) {
             _isReconnecting.value = false
+            _assistantStatus.value = AssistantStatus.Idle
             mainHandler.removeCallbacks(retryRunnable)
             return
         }
 
         val lang = recognizerLanguage ?: AppLanguage.BENGALI
+        val mappedErrorType = toErrorType(error)
         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
             _isReconnecting.value = false
+            _lastErrorType.value = ErrorType.MIC_PERMISSION_DENIED
+            _assistantStatus.value = AssistantStatus.Error(ErrorType.MIC_PERMISSION_DENIED, recoverable = true)
             _speechError.value = mapSpeechError(error, lang)
             AriyaWakeWordService.resumeAfterForegroundMic(context)
             return
@@ -243,6 +271,8 @@ class AriyaSpeechManager(private val context: Context) {
         }
 
         _isReconnecting.value = false
+        _lastErrorType.value = mappedErrorType
+        _assistantStatus.value = AssistantStatus.Error(mappedErrorType, recoverable = true)
         _speechError.value = mapSpeechError(error, lang)
         AriyaWakeWordService.resumeAfterForegroundMic(context)
     }
@@ -282,6 +312,8 @@ class AriyaSpeechManager(private val context: Context) {
 
         if (!isRecognitionAvailable()) {
             _isReconnecting.value = false
+            _lastErrorType.value = ErrorType.WAKE_ENGINE_MISSING
+            _assistantStatus.value = AssistantStatus.WakeEngineNotInstalled
             _speechError.value = when (language) {
                 AppLanguage.BENGALI -> "এই ডিভাইসে ভয়েস রিকগনিশন সার্ভিস উপলব্ধ নয়। নিচের টেক্সট বক্সে টাইপ করে কথা বলুন।"
                 AppLanguage.ARABIC -> "خدمة التعرف على الصوت غير متوفرة على هذا الجهاز. يمكنك الكتابة أدناه."
@@ -416,6 +448,20 @@ class AriyaSpeechManager(private val context: Context) {
             tts = null
         } catch (_: Exception) {
         }
+    }
+
+    fun toErrorType(errorCode: Int): ErrorType = when (errorCode) {
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> ErrorType.MIC_PERMISSION_DENIED
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> ErrorType.MIC_BUSY
+        SpeechRecognizer.ERROR_AUDIO,
+        SpeechRecognizer.ERROR_CLIENT -> ErrorType.MIC_INIT_FAILED
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> ErrorType.NETWORK_OFFLINE
+        12, // ERROR_LANGUAGE_NOT_SUPPORTED (API 31+)
+        13  // ERROR_LANGUAGE_UNAVAILABLE (API 31+)
+        -> ErrorType.STT_LANGUAGE_UNAVAILABLE
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> ErrorType.WAKE_ENGINE_DISCONNECTED
+        else -> ErrorType.MIC_INIT_FAILED
     }
 
     private fun mapSpeechError(errorCode: Int, language: AppLanguage): String = when (errorCode) {

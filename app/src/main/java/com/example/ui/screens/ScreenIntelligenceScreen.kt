@@ -65,6 +65,8 @@ import com.example.data.preferences.UserPreferences
 import com.example.domain.ExtendedLocalizedStrings
 import com.example.domain.LocalizedStrings
 import com.example.domain.PendingActionConfirmation
+import com.example.domain.model.ErrorCatalog
+import com.example.domain.model.ErrorType
 import com.example.model.AppLanguage
 import com.example.model.ControlMode
 import com.example.ui.components.AriyaTopBar
@@ -89,6 +91,7 @@ fun ScreenIntelligenceScreen(
     val isSharing by viewModel.isSharing.collectAsStateWithLifecycle()
     val latestScreenshot by viewModel.latestScreenshot.collectAsStateWithLifecycle()
     val captureError by viewModel.captureError.collectAsStateWithLifecycle()
+    val isSecureScreenBlocked by viewModel.isSecureScreenBlocked.collectAsStateWithLifecycle()
     val isAccessibilityConnected by viewModel.isAccessibilityConnected.collectAsStateWithLifecycle()
     val isEmergencyStopped by viewModel.isEmergencyStopped.collectAsStateWithLifecycle()
     val inspectedNodes by viewModel.inspectedNodes.collectAsStateWithLifecycle()
@@ -243,7 +246,17 @@ fun ScreenIntelligenceScreen(
                         Text(if (isSharing) ext.screenStopShareBtn else ext.screenStartShareBtn)
                     }
 
-                    if (!captureError.isNullOrBlank()) {
+                    if (isSecureScreenBlocked) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val securePres = ErrorCatalog.resolve(ErrorType.SECURE_SCREEN_BLOCKED, lang)
+                        Text(
+                            text = securePres.message,
+                            color = CrimsonError,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("screen_secure_blocked_banner")
+                        )
+                    } else if (!captureError.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(captureError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }

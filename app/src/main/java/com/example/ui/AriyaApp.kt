@@ -104,6 +104,8 @@ import com.example.ui.screens.MultiAppWorkflowScreen
 import com.example.ui.screens.PermissionsDashboardScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.PluginsScreen
+import com.example.ui.screens.PrivacyLogScreen
+import com.example.ui.screens.RoutinesScreen
 import com.example.ui.screens.ScreenIntelligenceScreen
 import com.example.ui.screens.SecurityScreen
 import com.example.ui.screens.SettingsScreen
@@ -121,6 +123,8 @@ import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MemoryViewModel
 import com.example.ui.viewmodel.MobileControlViewModel
 import com.example.ui.viewmodel.PlannerViewModel
+import com.example.ui.viewmodel.PrivacyLogViewModel
+import com.example.ui.viewmodel.RoutinesViewModel
 import com.example.ui.viewmodel.ScreenIntelligenceViewModel
 import com.example.ui.viewmodel.SecurityPluginViewModel
 import com.example.ui.viewmodel.TradingGuardViewModel
@@ -162,6 +166,8 @@ fun AriyaApp(
     val mobileControlViewModel: MobileControlViewModel = viewModel(factory = MobileControlViewModel.Factory(container))
     val screenIntelligenceViewModel: ScreenIntelligenceViewModel = viewModel(factory = ScreenIntelligenceViewModel.Factory(container))
     val gameAssistantViewModel: GameAssistantViewModel = viewModel(factory = GameAssistantViewModel.Factory(container))
+    val routinesViewModel: RoutinesViewModel = viewModel(factory = RoutinesViewModel.Factory(container))
+    val privacyLogViewModel: PrivacyLogViewModel = viewModel(factory = PrivacyLogViewModel.Factory(container))
 
     val preferences by mainViewModel.preferences.collectAsStateWithLifecycle()
     val pluginStates by mainViewModel.pluginStates.collectAsStateWithLifecycle()
@@ -353,6 +359,8 @@ fun AriyaApp(
                         mobileControlViewModel = mobileControlViewModel,
                         screenIntelligenceViewModel = screenIntelligenceViewModel,
                         gameAssistantViewModel = gameAssistantViewModel,
+                        routinesViewModel = routinesViewModel,
+                        privacyLogViewModel = privacyLogViewModel,
                         actionEngine = container.androidActionEngine,
                         voiceAutoListenPending = voiceAutoListenPending,
                         onConsumeVoiceAutoListen = { voiceAutoListenPending = false },
@@ -556,6 +564,8 @@ private fun AriyaNavHost(
     mobileControlViewModel: MobileControlViewModel,
     screenIntelligenceViewModel: ScreenIntelligenceViewModel,
     gameAssistantViewModel: GameAssistantViewModel,
+    routinesViewModel: RoutinesViewModel,
+    privacyLogViewModel: PrivacyLogViewModel,
     actionEngine: com.example.domain.AndroidActionEngine,
     voiceAutoListenPending: Boolean,
     onConsumeVoiceAutoListen: () -> Unit,
@@ -676,6 +686,7 @@ private fun AriyaNavHost(
                 onSetMemoryEnabled = mainViewModel::setMemoryEnabled,
                 onSetNotificationsEnabled = mainViewModel::setNotificationsEnabled,
                 onSetFloatingBubbleEnabled = mainViewModel::setFloatingBubbleEnabled,
+                onEmergencyStopAll = mainViewModel::emergencyStopAll,
                 onNavigate = { navController.navigate(it) }
             )
         }
@@ -888,6 +899,22 @@ private fun AriyaNavHost(
             PluginsScreen(
                 preferences = preferences,
                 viewModel = securityPluginViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(AriyaRoutes.ROUTINES) {
+            RoutinesScreen(
+                preferences = preferences,
+                viewModel = routinesViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(AriyaRoutes.PRIVACY_LOG) {
+            PrivacyLogScreen(
+                preferences = preferences,
+                viewModel = privacyLogViewModel,
                 onBack = { navController.popBackStack() }
             )
         }

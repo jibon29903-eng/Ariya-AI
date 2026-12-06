@@ -50,7 +50,9 @@ data class UserPreferences(
     val screenShareFeatureEnabled: Boolean = true,
     val accessibilityFeatureEnabled: Boolean = false,
     val overlayFeatureEnabled: Boolean = true,
-    val batteryOptPromptShown: Boolean = false
+    val batteryOptPromptShown: Boolean = false,
+    val lowBatteryAutoPauseWakeWord: Boolean = true,
+    val porcupinePpnPath: String = ""
 ) {
     fun displayUserName(uiLanguage: AppLanguage = language): String {
         val clean = userName.trim()
@@ -97,6 +99,8 @@ class UserPreferencesRepository(private val context: Context) {
         val ACCESSIBILITY_FEATURE = booleanPreferencesKey("feature_accessibility_enabled")
         val OVERLAY_FEATURE = booleanPreferencesKey("feature_overlay_enabled")
         val BATTERY_OPT_PROMPT_SHOWN = booleanPreferencesKey("battery_opt_prompt_shown")
+        val LOW_BATTERY_AUTO_PAUSE = booleanPreferencesKey("low_battery_auto_pause_wake_word")
+        val PORCUPINE_PPN_PATH = stringPreferencesKey("porcupine_ppn_path")
     }
 
     val preferences: Flow<UserPreferences> = context.ariyaDataStore.data.map { prefs ->
@@ -132,7 +136,9 @@ class UserPreferencesRepository(private val context: Context) {
             screenShareFeatureEnabled = prefs[Keys.SCREEN_SHARE_FEATURE] ?: true,
             accessibilityFeatureEnabled = prefs[Keys.ACCESSIBILITY_FEATURE] ?: false,
             overlayFeatureEnabled = prefs[Keys.OVERLAY_FEATURE] ?: true,
-            batteryOptPromptShown = prefs[Keys.BATTERY_OPT_PROMPT_SHOWN] ?: false
+            batteryOptPromptShown = prefs[Keys.BATTERY_OPT_PROMPT_SHOWN] ?: false,
+            lowBatteryAutoPauseWakeWord = prefs[Keys.LOW_BATTERY_AUTO_PAUSE] ?: true,
+            porcupinePpnPath = prefs[Keys.PORCUPINE_PPN_PATH] ?: ""
         )
     }
 
@@ -181,6 +187,14 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setBatteryOptPromptShown(shown: Boolean = true) {
         context.ariyaDataStore.edit { it[Keys.BATTERY_OPT_PROMPT_SHOWN] = shown }
+    }
+
+    suspend fun setLowBatteryAutoPauseWakeWord(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.LOW_BATTERY_AUTO_PAUSE] = enabled }
+    }
+
+    suspend fun setPorcupinePpnPath(path: String) {
+        context.ariyaDataStore.edit { it[Keys.PORCUPINE_PPN_PATH] = path.trim() }
     }
 
     suspend fun setFloatingBubbleEnabled(enabled: Boolean) {

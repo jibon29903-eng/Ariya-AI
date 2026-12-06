@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Ariya AI</string>
+    <string name="accessibility_service_description">ARIYA AI অ্যাডভান্সড অ্যাক্সেসিবিলিটি সহায়ক: শুধুমাত্র আপনি অনুমতি দিয়ে অ্যাডভান্সড মোড চালু করলে স্ক্রিনের বাটন ও লেখার ঘর পড়তে সাহায্য করে। যেকোনো সময় জরুরি বন্ধ (Emergency Stop) করার সুবিধা আছে।</string>
+    <string name="floating_bubble_description">ARIYA AI ফ্লোটিং অ্যাসিস্ট্যান্ট বাবল: অন্য অ্যাপের ওপর থেকে সহজে সাহায্য পাওয়ার ঐচ্ছিক বাটন, যাতে বন্ধ ও মিনিমাইজ করার নিয়ন্ত্রণ আছে।</string>
+    <string name="unknown_command_prompt">বুঝতে পারিনি। অনুগ্রহ করে আবার স্পষ্ট করে বলুন।</string>
+    <string name="emergency_stop_label">জরুরি বন্ধ (Emergency Stop)</string>
+</resources>

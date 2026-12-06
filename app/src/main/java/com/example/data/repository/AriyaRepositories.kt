@@ -12,6 +12,10 @@ import com.example.data.local.PlannerDao
 import com.example.data.local.PlannerTaskEntity
 import com.example.data.local.PluginDao
 import com.example.data.local.PluginStateEntity
+import com.example.data.local.PrivacyLogDao
+import com.example.data.local.PrivacyUsageLogEntity
+import com.example.data.local.RoutineDao
+import com.example.data.local.RoutineEntity
 import com.example.data.local.SecurityAuditLogEntity
 import com.example.data.local.SecurityLogDao
 import com.example.data.local.ShortcutDao
@@ -451,4 +455,94 @@ class SecurityLogRepository(private val securityLogDao: SecurityLogDao) {
     suspend fun clearLogs() {
         securityLogDao.clearLogs()
     }
+}
+
+class RoutineRepository(private val routineDao: RoutineDao) {
+    val routines: Flow<List<RoutineEntity>> = routineDao.observeRoutines()
+
+    suspend fun ensureSeeded() {
+        if (routineDao.countRoutines() > 0) return
+        val now = System.currentTimeMillis()
+        routineDao.insertRoutine(
+            RoutineEntity(
+                title = "সকালের রুটিন (Morning Routine)",
+                triggerPhrase = "সকালের রুটিন",
+                targetLanguageCode = "bn",
+                readTimeAndWeatherInfo = true,
+                appNamesCsv = "WhatsApp, YouTube",
+                isEnabled = true,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun getEnabledRoutinesOnce(): List<RoutineEntity> = routineDao.getEnabledRoutinesOnce()
+
+    suspend fun findMatchingRoutine(query: String): RoutineEntity? {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return null
+        return routineDao.getEnabledRoutinesOnce().firstOrNull { routine ->
+            val t = routine.triggerPhrase.trim().lowercase()
+            val title = routine.title.trim().lowercase()
+            (t.isNotEmpty() && (q.contains(t) || t.contains(q))) ||
+                (title.isNotEmpty() && q.contains(title)) ||
+                ("morning routine" in q && "সকালের রুটিন" in title)
+        }
+    }
+
+    suspend fun addRoutine(
+        title: String,
+        triggerPhrase: String,
+        targetLanguageCode: String,
+        readTimeAndWeatherInfo: Boolean,
+        appNamesCsv: String
+    ): Long {
+        val now = System.currentTimeMillis()
+        return routineDao.insertRoutine(
+            RoutineEntity(
+                title = title.trim(),
+                triggerPhrase = triggerPhrase.trim().ifEmpty { title.trim() },
+                targetLanguageCode = targetLanguageCode,
+                readTimeAndWeatherInfo = readTimeAndWeatherInfo,
+                appNamesCsv = appNamesCsv.trim(),
+                isEnabled = true,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun updateRoutine(routine: RoutineEntity) {
+        routineDao.updateRoutine(routine.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun setEnabled(id: Long, enabled: Boolean) {
+        routineDao.setRoutineEnabled(id, enabled, System.currentTimeMillis())
+    }
+
+    suspend fun deleteRoutine(id: Long) = routineDao.deleteRoutine(id)
+
+    suspend fun clearAll() = routineDao.clearAllRoutines()
+}
+
+class PrivacyLogRepository(private val privacyLogDao: PrivacyLogDao) {
+    val logs: Flow<List<PrivacyUsageLogEntity>> = privacyLogDao.observePrivacyLogs()
+
+    suspend fun getLogsOnce(): List<PrivacyUsageLogEntity> = privacyLogDao.getPrivacyLogsOnce()
+
+    suspend fun recordUsage(sensorType: String, reason: String, detail: String = ""): Long {
+        return privacyLogDao.insertPrivacyLog(
+            PrivacyUsageLogEntity(
+                sensorType = sensorType.trim().uppercase(),
+                reason = reason.trim(),
+                detail = detail.trim(),
+                timestamp = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteEntry(id: Long) = privacyLogDao.deletePrivacyLog(id)
+
+    suspend fun clearAll() = privacyLogDao.clearPrivacyLogs()
 }
