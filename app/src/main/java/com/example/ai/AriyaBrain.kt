@@ -12,6 +12,7 @@ import com.example.model.CommandIntentType
 import com.example.model.ContentLengthOption
 import com.example.model.ContentToneOption
 import com.example.model.ContentTypeOption
+import com.example.model.GameVoiceAction
 import com.example.model.TranslationResult
 import com.example.model.VoicePersona
 import com.google.firebase.Firebase
@@ -165,13 +166,15 @@ class AriyaBrain(
                         "into one of these intents: OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
                         "CREATE_FACEBOOK_POST, CREATE_INSTAGRAM_REEL, MULTI_APP_WORKFLOW, " +
                         "SCREEN_ANALYSIS, SCREEN_CLICK, SCREEN_SCROLL, TEXT_ENTRY, CAMERA_ACTION, " +
-                        "TRANSLATION, GENERAL_CHAT, UNKNOWN_COMMAND. " +
+                        "TRANSLATION, GAME_ASSISTANT, GENERAL_CHAT, UNKNOWN_COMMAND. " +
                         "Examples: 'ARIYA আব্বুকে কল দাও' -> MAKE_CALL targetName='আব্বু' requiresConfirmation=true. " +
                         "'হোয়াটসঅ্যাপ খোলো' / 'Open WhatsApp' / 'افتح واتساب' -> OPEN_APP targetName='WhatsApp'. " +
                         "'Create a Facebook post about sunset' / 'ফেসবুক পোস্ট বানাও' -> CREATE_FACEBOOK_POST messageBody='sunset' requiresConfirmation=true. " +
                         "'Create Instagram reel caption' / 'ইনস্টাগ্রাম রিল বানাও' -> CREATE_INSTAGRAM_REEL requiresConfirmation=true. " +
                         "'ওয়াইফাই সেটিংস খোলো' / 'Open wifi settings' -> OPEN_SETTINGS targetName='wifi'. " +
                         "'স্ক্রিনে কী আছে বলো' / 'Analyze screen' / 'اشرح الشاشة' -> SCREEN_ANALYSIS. " +
+                        "'Game Mode চালু করো' / 'Start Game Mode' -> GAME_ASSISTANT targetName='START_GAME_MODE'. " +
+                        "'এই গেমে কী করতে হবে?' -> GAME_ASSISTANT targetName='WHAT_TO_DO'. " +
                         "'নিচে স্ক্রল করো' / 'Scroll down' / 'مرر لأسفل' -> SCREEN_SCROLL direction='DOWN'. " +
                         "Normal questions or conversation -> GENERAL_CHAT."
                 )
@@ -195,7 +198,7 @@ class AriyaBrain(
                     "Classify the user command into OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
                         "CREATE_FACEBOOK_POST, CREATE_INSTAGRAM_REEL, MULTI_APP_WORKFLOW, " +
                         "SCREEN_ANALYSIS, SCREEN_CLICK, SCREEN_SCROLL, TEXT_ENTRY, CAMERA_ACTION, " +
-                        "TRANSLATION, GENERAL_CHAT, or UNKNOWN_COMMAND."
+                        "TRANSLATION, GAME_ASSISTANT, GENERAL_CHAT, or UNKNOWN_COMMAND."
                 )
             }
         )
@@ -226,6 +229,7 @@ class AriyaBrain(
             AriyaModuleId.EXPENSE_MANAGER -> "You are ARIYA AI's Budget Advisor. Give practical, beginner-friendly saving and budgeting tips."
             AriyaModuleId.TRAVEL_ASSISTANT -> "You are ARIYA AI's Travel Assistant. Provide organized checklists, local etiquette, and essential phrases."
             AriyaModuleId.SMART_WRITER -> "You are ARIYA AI's Smart Message Writer. Draft ready-to-send polite messages, emails, or workplace replies."
+            AriyaModuleId.GAME_ASSISTANT -> "You are ARIYA AI's Universal Game Assistant. Explain game screens, missions, menus, controls, HUD items, and settings clearly in ${language.englishName}. Strict safety rules: never provide anti-cheat bypasses, hacks, cheats, memory editing, or unfair automated gameplay."
             AriyaModuleId.TRADING_GUARD -> "You are ARIYA AI's Trading Discipline Coach. Focus strictly on risk management, emotional control, and educational practice. Never give guaranteed profit claims or execute trades."
             else -> "You are ARIYA AI, a helpful, respectful personal AI assistant."
         }
@@ -346,6 +350,99 @@ class AriyaBrain(
                     "ইনস্টাগ্রাম রিল ওয়ার্কফ্লো খুলছি।",
                     "Opening Instagram Reel workflow.",
                     "جارٍ فتح سير عمل ريل إنستغرام."
+                )
+            )
+        }
+
+        // Universal Game Assistant commands (BN/EN/AR)
+        if (("game mode" in lower || "গেম মোড" in text || "وضع الألعاب" in text) &&
+            ("বন্ধ" in text || "stop" in lower || "off" in lower || "disable" in lower || "أوقف" in text || "إيقاف" in text)
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.GAME_ASSISTANT,
+                targetName = GameVoiceAction.STOP_GAME_MODE.name,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = localizedSummary(
+                    "Game Mode বন্ধ করা হয়েছে।",
+                    "Game Mode has been turned off.",
+                    "تم إيقاف وضع الألعاب."
+                )
+            )
+        }
+        if (("game mode" in lower || "গেম মোড" in text || "وضع الألعاب" in text) &&
+            ("চালু" in text || "শুরু" in text || "start" in lower || "on" in lower || "enable" in lower || "شغل" in text || "تفعيل" in text)
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.GAME_ASSISTANT,
+                targetName = GameVoiceAction.START_GAME_MODE.name,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = localizedSummary(
+                    "Game Mode চালু করছি এবং গেম অ্যাসিস্ট্যান্ট খুলছি।",
+                    "Starting Game Mode and opening Game Assistant.",
+                    "جارٍ تشغيل وضع الألعاب وفتح مساعد الألعاب."
+                )
+            )
+        }
+        if (("গেমে" in text && ("কী করতে" in text || "কি করতে" in text || "মিশন" in text || "উপায়" in text)) ||
+            ("in this game" in lower && ("what" in lower || "do" in lower || "mission" in lower)) ||
+            ("في هذه اللعبة" in text && ("ماذا" in text || "أفعل" in text))
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.GAME_ASSISTANT,
+                targetName = GameVoiceAction.WHAT_TO_DO.name,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = localizedSummary(
+                    "গেমের বর্তমান উদ্দেশ্য ও করণীয় বিশ্লেষণ করছি।",
+                    "Checking what to do in your game.",
+                    "جارٍ تحليل المهمة الحالية في اللعبة."
+                )
+            )
+        }
+        if (("গেমের সেটিংস" in text || "গেম সেটিংস" in text) ||
+            "game settings" in lower ||
+            "إعدادات اللعبة" in text
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.GAME_ASSISTANT,
+                targetName = GameVoiceAction.SHOW_SETTINGS.name,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = localizedSummary(
+                    "গেম ও সহায়ক সেটিংস দেখাচ্ছি।",
+                    "Showing game assistant settings.",
+                    "جارٍ عرض إعدادات مساعد الألعاب."
+                )
+            )
+        }
+        if ("স্ক্রিনটা বুঝিয়ে বলো" in text || "স্ক্রিন বুঝিয়ে বলো" in text ||
+            "explain this game screen" in lower || "explain the game screen" in lower ||
+            "اشرح شاشة اللعبة" in text
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.GAME_ASSISTANT,
+                targetName = GameVoiceAction.EXPLAIN_SCREEN.name,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = localizedSummary(
+                    "গেম স্ক্রিনটি বুঝিয়ে বলছি।",
+                    "Explaining the current game screen.",
+                    "جارٍ شرح شاشة اللعبة الحالية."
+                )
+            )
+        }
+        if ("গেম অ্যাসিস্ট্যান্ট" in text || "game assistant" in lower || "مساعد الألعاب" in text) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.GAME_ASSISTANT,
+                targetName = GameVoiceAction.OPEN_HUB.name,
+                rawCommand = text,
+                requiresConfirmation = false,
+                summaryBn = localizedSummary(
+                    "ইউনিভার্সাল গেম অ্যাসিস্ট্যান্ট খুলছি।",
+                    "Opening Universal Game Assistant.",
+                    "جارٍ فتح مساعد الألعاب الشامل."
                 )
             )
         }

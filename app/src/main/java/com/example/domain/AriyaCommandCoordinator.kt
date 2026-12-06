@@ -8,6 +8,7 @@ import com.example.model.AriyaCommandIntent
 import com.example.model.CommandIntentType
 import com.example.model.ContactCandidate
 import com.example.model.ControlMode
+import com.example.model.GameVoiceAction
 import com.example.service.AriyaAccessibilityService
 import com.example.service.AriyaScreenCaptureService
 import com.example.ui.navigation.AriyaRoutes
@@ -82,7 +83,8 @@ sealed interface CommandExecutionOutcome {
 class AriyaCommandCoordinator(
     private val context: Context,
     private val ariyaBrain: AriyaBrain,
-    private val actionEngine: AndroidActionEngine
+    private val actionEngine: AndroidActionEngine,
+    private val gameAssistantManager: GameAssistantManager? = null
 ) {
     private fun loc(lang: AppLanguage, bn: String, en: String, ar: String): String = when (lang) {
         AppLanguage.BENGALI -> bn
@@ -357,6 +359,93 @@ class AriyaCommandCoordinator(
                     },
                     routeToNavigate = AriyaRoutes.TRANSLATOR
                 )
+            }
+
+            CommandIntentType.GAME_ASSISTANT -> {
+                val action = GameVoiceAction.fromRaw(intent.targetName)
+                when (action) {
+                    GameVoiceAction.START_GAME_MODE -> {
+                        gameAssistantManager?.startGameMode()
+                        CommandExecutionOutcome.Executed(
+                            intent = intent,
+                            messageBn = intent.summaryBn.ifBlank {
+                                loc(
+                                    uiLang,
+                                    "Game Mode চালু করেছি। এখন গেম অ্যাসিস্ট্যান্ট খুলছি।",
+                                    "Game Mode started. Opening Game Assistant.",
+                                    "تم تشغيل وضع الألعاب. جارٍ فتح مساعد الألعاب."
+                                )
+                            },
+                            routeToNavigate = AriyaRoutes.GAME_ASSISTANT
+                        )
+                    }
+                    GameVoiceAction.STOP_GAME_MODE -> {
+                        gameAssistantManager?.stopGameMode()
+                        CommandExecutionOutcome.Executed(
+                            intent = intent,
+                            messageBn = intent.summaryBn.ifBlank {
+                                loc(
+                                    uiLang,
+                                    "Game Mode বন্ধ করা হয়েছে।",
+                                    "Game Mode has been stopped.",
+                                    "تم إيقاف وضع الألعاب."
+                                )
+                            }
+                        )
+                    }
+                    GameVoiceAction.SHOW_SETTINGS -> {
+                        CommandExecutionOutcome.Executed(
+                            intent = intent,
+                            messageBn = intent.summaryBn.ifBlank {
+                                loc(
+                                    uiLang,
+                                    "গেম অ্যাসিস্ট্যান্ট ও সেটিংস প্যানেল খুলছি।",
+                                    "Opening Game Assistant settings.",
+                                    "جارٍ فتح إعدادات مساعد الألعاب."
+                                )
+                            },
+                            routeToNavigate = AriyaRoutes.GAME_ASSISTANT
+                        )
+                    }
+                    GameVoiceAction.WHAT_TO_DO,
+                    GameVoiceAction.EXPLAIN_SCREEN -> {
+                        val hasCapture = preferences.screenShareFeatureEnabled &&
+                            AriyaScreenCaptureService.isSharing.value &&
+                            AriyaScreenCaptureService.latestScreenshot.value != null
+                        if (hasCapture) {
+                            val visionPrompt = gameAssistantManager?.buildScreenVisionPrompt(
+                                aiLanguage = aiLang,
+                                focusOnMission = (action == GameVoiceAction.WHAT_TO_DO)
+                            ) ?: loc(
+                                aiLang,
+                                "এই গেম স্ক্রিন ও মিশনটি সহজ বাংলায় বুঝিয়ে বলো।",
+                                "Explain what is happening on this game screen and what to do next.",
+                                "اشرح ما يحدث على شاشة اللعبة وما يجب فعله."
+                            )
+                            CommandExecutionOutcome.ScreenVisionReady(intent, visionPrompt)
+                        } else {
+                            CommandExecutionOutcome.Executed(
+                                intent = intent,
+                                messageBn = loc(
+                                    uiLang,
+                                    "গেম স্ক্রিন বুঝে গাইড করতে গেম অ্যাসিস্ট্যান্ট খুলছি; সেখানে Screen Share চালু করুন বা প্রশ্ন লিখুন।",
+                                    "Opening Game Assistant. Enable Screen Share there or ask your game question directly.",
+                                    "جارٍ فتح مساعد الألعاب. فعّل مشاركة الشاشة أو اكتب سؤالك هناك."
+                                ),
+                                routeToNavigate = AriyaRoutes.GAME_ASSISTANT
+                            )
+                        }
+                    }
+                    GameVoiceAction.OPEN_HUB -> {
+                        CommandExecutionOutcome.Executed(
+                            intent = intent,
+                            messageBn = intent.summaryBn.ifBlank {
+                                loc(uiLang, "গেম অ্যাসিস্ট্যান্ট খুলছি।", "Opening Game Assistant.", "جارٍ فتح مساعد الألعاب.")
+                            },
+                            routeToNavigate = AriyaRoutes.GAME_ASSISTANT
+                        )
+                    }
+                }
             }
 
             CommandIntentType.GENERAL_CHAT -> {

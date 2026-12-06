@@ -251,6 +251,7 @@ class AriyaSpeechManager(private val context: Context) {
         language: AppLanguage,
         onFinalResult: (String) -> Unit
     ) {
+        val wasSpeaking = _isSpeaking.value || (runCatching { tts?.isSpeaking == true }.getOrDefault(false))
         stopSpeaking()
         mainHandler.removeCallbacks(retryRunnable)
         userRequestedStop = false
@@ -262,7 +263,15 @@ class AriyaSpeechManager(private val context: Context) {
         if (isRecognitionInFlight) {
             destroyRecognizerSafely()
         }
-        startRecognitionCycle(language, onFinalResult)
+        if (wasSpeaking) {
+            mainHandler.postDelayed({
+                if (!userRequestedStop && !isRecognitionInFlight) {
+                    startRecognitionCycle(language, onFinalResult)
+                }
+            }, 260L)
+        } else {
+            startRecognitionCycle(language, onFinalResult)
+        }
     }
 
     private fun startRecognitionCycle(
@@ -292,6 +301,9 @@ class AriyaSpeechManager(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.bcp47Tag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 7000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             }
             isRecognitionInFlight = true
             recognizer.startListening(intent)

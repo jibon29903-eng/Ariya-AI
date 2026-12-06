@@ -88,12 +88,14 @@ import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ModuleDisabledCard
 import com.example.ui.navigation.AriyaRoutes
+import com.example.service.AriyaFloatingBubbleService
 import com.example.ui.screens.AssistantStudioScreen
 import com.example.ui.screens.CameraAiScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ContentGeneratorScreen
 import com.example.ui.screens.CustomShortcutsScreen
 import com.example.ui.screens.ExpenseManagerScreen
+import com.example.ui.screens.GameAssistantScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MemoryScreen
 import com.example.ui.screens.MobileControlScreen
@@ -114,6 +116,7 @@ import com.example.ui.viewmodel.CameraAiViewModel
 import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.ContentGeneratorViewModel
 import com.example.ui.viewmodel.ExpenseViewModel
+import com.example.ui.viewmodel.GameAssistantViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MemoryViewModel
 import com.example.ui.viewmodel.MobileControlViewModel
@@ -158,6 +161,7 @@ fun AriyaApp(
     val securityPluginViewModel: SecurityPluginViewModel = viewModel(factory = SecurityPluginViewModel.Factory(container))
     val mobileControlViewModel: MobileControlViewModel = viewModel(factory = MobileControlViewModel.Factory(container))
     val screenIntelligenceViewModel: ScreenIntelligenceViewModel = viewModel(factory = ScreenIntelligenceViewModel.Factory(container))
+    val gameAssistantViewModel: GameAssistantViewModel = viewModel(factory = GameAssistantViewModel.Factory(container))
 
     val preferences by mainViewModel.preferences.collectAsStateWithLifecycle()
     val pluginStates by mainViewModel.pluginStates.collectAsStateWithLifecycle()
@@ -171,6 +175,7 @@ fun AriyaApp(
 
     var isUnlocked by remember { mutableStateOf(false) }
     var voiceAutoListenPending by remember { mutableStateOf(false) }
+    var gameAutoExplainPending by remember { mutableStateOf(false) }
 
     val topLevelTabs = listOf(
         BottomNavTab(AriyaRoutes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home),
@@ -204,11 +209,21 @@ fun AriyaApp(
             voiceAutoListenPending = true
         }
         val cmd = payload.quickCommand
-        if (!cmd.isNullOrBlank()) {
-            chatViewModel.startNewSession(AriyaModuleId.CHAT_AI)
-            chatViewModel.sendMessage(cmd)
-        }
         val target = payload.route
+        if (!cmd.isNullOrBlank()) {
+            when {
+                cmd == AriyaFloatingBubbleService.QUICK_CMD_GAME_EXPLAIN -> {
+                    gameAutoExplainPending = true
+                }
+                target == AriyaRoutes.VOICE -> {
+                    voiceViewModel.submitVoiceQuery(cmd)
+                }
+                else -> {
+                    chatViewModel.startNewSession(AriyaModuleId.CHAT_AI)
+                    chatViewModel.sendMessage(cmd)
+                }
+            }
+        }
         if (!target.isNullOrBlank()) {
             if (target in topLevelTabs.map { it.route }) {
                 navigateTopLevel(target)
@@ -236,6 +251,7 @@ fun AriyaApp(
             AriyaModuleId.CAMERA_AI -> navController.navigate(AriyaRoutes.CAMERA_AI)
             AriyaModuleId.MEMORY -> navController.navigate(AriyaRoutes.MEMORY)
             AriyaModuleId.DAILY_PLANNER -> navController.navigate(AriyaRoutes.PLANNER)
+            AriyaModuleId.GAME_ASSISTANT -> navController.navigate(AriyaRoutes.GAME_ASSISTANT)
             AriyaModuleId.TRADING_GUARD -> navController.navigate(AriyaRoutes.TRADING_GUARD)
             AriyaModuleId.EXPENSE_MANAGER -> navController.navigate(AriyaRoutes.EXPENSE_MANAGER)
             AriyaModuleId.SECURITY_MANAGER -> navController.navigate(AriyaRoutes.SECURITY)
@@ -336,9 +352,12 @@ fun AriyaApp(
                         securityPluginViewModel = securityPluginViewModel,
                         mobileControlViewModel = mobileControlViewModel,
                         screenIntelligenceViewModel = screenIntelligenceViewModel,
+                        gameAssistantViewModel = gameAssistantViewModel,
                         actionEngine = container.androidActionEngine,
                         voiceAutoListenPending = voiceAutoListenPending,
                         onConsumeVoiceAutoListen = { voiceAutoListenPending = false },
+                        gameAutoExplainPending = gameAutoExplainPending,
+                        onConsumeGameAutoExplain = { gameAutoExplainPending = false },
                         onNavigateTopLevel = ::navigateTopLevel,
                         onOpenModule = ::openModule,
                         modifier = Modifier.weight(1f)
@@ -536,9 +555,12 @@ private fun AriyaNavHost(
     securityPluginViewModel: SecurityPluginViewModel,
     mobileControlViewModel: MobileControlViewModel,
     screenIntelligenceViewModel: ScreenIntelligenceViewModel,
+    gameAssistantViewModel: GameAssistantViewModel,
     actionEngine: com.example.domain.AndroidActionEngine,
     voiceAutoListenPending: Boolean,
     onConsumeVoiceAutoListen: () -> Unit,
+    gameAutoExplainPending: Boolean,
+    onConsumeGameAutoExplain: () -> Unit,
     onNavigateTopLevel: (String) -> Unit,
     onOpenModule: (AriyaModuleId) -> Unit,
     modifier: Modifier = Modifier
@@ -808,6 +830,24 @@ private fun AriyaNavHost(
                 viewModel = plannerViewModel,
                 onBack = { navController.popBackStack() }
             )
+        }
+
+        composable(AriyaRoutes.GAME_ASSISTANT) {
+            if (isEnabled(AriyaModuleId.GAME_ASSISTANT)) {
+                GameAssistantScreen(
+                    preferences = preferences,
+                    viewModel = gameAssistantViewModel,
+                    autoExplainOnEntry = gameAutoExplainPending,
+                    onConsumeAutoExplain = onConsumeGameAutoExplain,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                DisabledPluginScreen(
+                    language = lang,
+                    title = AriyaModuleId.GAME_ASSISTANT.title(lang),
+                    onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
+                )
+            }
         }
 
         composable(AriyaRoutes.TRADING_GUARD) {

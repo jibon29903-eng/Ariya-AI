@@ -276,6 +276,7 @@ enum class CommandIntentType {
     TEXT_ENTRY,
     CAMERA_ACTION,
     TRANSLATION,
+    GAME_ASSISTANT,
     GENERAL_CHAT,
     UNKNOWN_COMMAND;
 
@@ -284,6 +285,26 @@ enum class CommandIntentType {
             entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: UNKNOWN_COMMAND
     }
 }
+
+enum class GameVoiceAction {
+    OPEN_HUB,
+    START_GAME_MODE,
+    STOP_GAME_MODE,
+    WHAT_TO_DO,
+    EXPLAIN_SCREEN,
+    SHOW_SETTINGS;
+
+    companion object {
+        fun fromRaw(raw: String): GameVoiceAction =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: OPEN_HUB
+    }
+}
+
+data class InstalledGameApp(
+    val label: String,
+    val packageName: String,
+    val isManualEntry: Boolean = false
+)
 
 enum class WorkflowStepStatus {
     PENDING,
@@ -482,6 +503,13 @@ enum class AriyaModuleId(
         "নিরাপদ মডিউল চালু/বন্ধ ও অনুমতি নিয়ন্ত্রণ",
         "Enable/disable modules & permissions",
         "تفعيل أو إيقاف الوحدات والتحكم بالأذونات"
+    ),
+    GAME_ASSISTANT(
+        "game_assistant",
+        "Game Assistant", "গেম অ্যাসিস্ট্যান্ট", "مساعد الألعاب",
+        "যেকোনো গেমে স্ক্রিন বুঝে ভয়েস গাইড, সেটিংস ও নিরাপদ সাহায্য",
+        "Universal game screen guide, voice tips & safe controls",
+        "مرشد الألعاب الشامل للشاشة والأوامر الصوتية والمساعدة الآمنة"
     ),
     TRADING_GUARD(
         "trading_guard",

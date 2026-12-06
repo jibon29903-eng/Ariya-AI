@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Work
@@ -92,12 +93,14 @@ import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaWakeWordService
+import com.example.service.WakeEngineState
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.VoiceWaveformVisualizer
 import com.example.ui.navigation.AriyaRoutes
 import com.example.ui.theme.AriyaTheme
+import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.viewmodel.HomeDashboardSummary
 
@@ -121,7 +124,8 @@ fun HomeScreen(
     var showOverlayConsent by remember { mutableStateOf(false) }
 
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
-    val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+    val wakeEngineState by AriyaWakeWordService.engineState.collectAsStateWithLifecycle()
+    val isWakeTrulyListening = wakeEngineState == WakeEngineState.LISTENING
 
     fun loc(bn: String, en: String, ar: String): String = when (lang) {
         AppLanguage.BENGALI -> bn
@@ -170,7 +174,13 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(if (isWakeRunning) EmeraldSuccess else extended.goldLight)
+                                .background(
+                                    when (wakeEngineState) {
+                                        WakeEngineState.LISTENING -> EmeraldSuccess
+                                        WakeEngineState.FAILED -> CrimsonError
+                                        else -> extended.goldLight
+                                    }
+                                )
                         )
                         Text(
                             text = "${strings.appHeaderVersion} • ${preferences.voicePersona.displayName(lang)} • $modelBadge",
@@ -220,10 +230,17 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        val orbWakeLabel = when (wakeEngineState) {
+                            WakeEngineState.LISTENING -> strings.wakeWordActiveBadge
+                            WakeEngineState.RECONNECTING -> strings.wakeWordReconnecting
+                            WakeEngineState.STARTING -> strings.wakeWordStartingBadge
+                            WakeEngineState.FAILED -> strings.wakeWordFailedBadge
+                            WakeEngineState.STOPPED -> null
+                        }
                         AriyaOrbAvatar(
                             size = 132.dp,
                             isActive = true,
-                            statusLabel = if (isWakeRunning) strings.wakeWordActiveBadge else null
+                            statusLabel = orbWakeLabel
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
@@ -242,23 +259,28 @@ fun HomeScreen(
                             color = extended.goldLight
                         )
 
-                        if (isWakeRunning) {
+                        if (orbWakeLabel != null) {
+                            val pillColor = when (wakeEngineState) {
+                                WakeEngineState.LISTENING -> EmeraldSuccess
+                                WakeEngineState.FAILED -> CrimsonError
+                                else -> extended.goldLight
+                            }
                             Spacer(modifier = Modifier.height(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = EmeraldSuccess.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.55f))
+                                color = pillColor.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, pillColor.copy(alpha = 0.55f))
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 ) {
-                                    Icon(Icons.Filled.Hearing, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Hearing, contentDescription = null, tint = pillColor, modifier = Modifier.size(16.dp))
                                     Text(
-                                        text = strings.wakeWordActiveBadge,
+                                        text = orbWakeLabel,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldSuccess,
+                                        color = pillColor,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -267,9 +289,9 @@ fun HomeScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
                         VoiceWaveformVisualizer(
-                            isListening = isWakeRunning,
+                            isListening = isWakeTrulyListening,
                             isSpeaking = false,
-                            rmsLevel = if (isWakeRunning) 0.45f else 0.28f
+                            rmsLevel = if (isWakeTrulyListening) 0.45f else 0.24f
                         )
                         Spacer(modifier = Modifier.height(16.dp))
 
@@ -533,6 +555,53 @@ fun HomeScreen(
                             onClick = { onNavigate(AriyaRoutes.SETTINGS) }
                         )
                     }
+                    // V5.0 Universal Game Assistant Spotlight Card
+                    FuturisticCard(
+                        accentBorder = true,
+                        onClick = { onNavigate(AriyaRoutes.GAME_ASSISTANT) },
+                        cornerRadius = 24.dp,
+                        contentPadding = 16.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_tile_game_assistant")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(extended.gold.copy(alpha = 0.2f))
+                                    .border(1.dp, extended.goldLight.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SportsEsports,
+                                    contentDescription = AriyaModuleId.GAME_ASSISTANT.title(lang),
+                                    tint = extended.goldLight,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${AriyaModuleId.GAME_ASSISTANT.title(lang)} • V5.0",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = extended.goldLight
+                                )
+                                Text(
+                                    text = AriyaModuleId.GAME_ASSISTANT.description(lang),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -683,6 +752,7 @@ fun HomeScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 val featuredModules = listOf(
+                    AriyaModuleId.GAME_ASSISTANT,
                     AriyaModuleId.CONTENT_GENERATOR,
                     AriyaModuleId.MULTI_APP_WORKFLOW,
                     AriyaModuleId.CUSTOM_SHORTCUTS,
@@ -894,5 +964,6 @@ fun moduleIcon(moduleId: AriyaModuleId): ImageVector = when (moduleId) {
     AriyaModuleId.SMART_WRITER -> Icons.Filled.EditNote
     AriyaModuleId.SECURITY_MANAGER -> Icons.Filled.Security
     AriyaModuleId.PLUGIN_MANAGER -> Icons.Filled.Extension
+    AriyaModuleId.GAME_ASSISTANT -> Icons.Filled.SportsEsports
     AriyaModuleId.TRADING_GUARD -> Icons.Filled.Shield
 }

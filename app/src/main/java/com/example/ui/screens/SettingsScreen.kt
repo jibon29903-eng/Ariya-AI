@@ -64,6 +64,7 @@ import com.example.model.ControlMode
 import com.example.model.VoicePersona
 import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaWakeWordService
+import com.example.service.WakeEngineState
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
@@ -102,6 +103,7 @@ fun SettingsScreen(
     val city = PrayerTimeCalculator.cityById(preferences.prayerCityId)
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
     val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+    val wakeEngineState by AriyaWakeWordService.engineState.collectAsStateWithLifecycle()
 
     val micPermForWakeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -218,7 +220,8 @@ fun SettingsScreen(
 
             // Hands-Free "Hello ARIYA" Wake Word Engine Card
             item {
-                FuturisticCard(accentBorder = isWakeRunning) {
+                val isWakeTrulyListening = wakeEngineState == WakeEngineState.LISTENING
+                FuturisticCard(accentBorder = isWakeTrulyListening) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -232,7 +235,7 @@ fun SettingsScreen(
                             Icon(
                                 Icons.Filled.Hearing,
                                 contentDescription = null,
-                                tint = if (isWakeRunning) EmeraldSuccess else MaterialTheme.colorScheme.secondary
+                                tint = if (isWakeTrulyListening) EmeraldSuccess else MaterialTheme.colorScheme.secondary
                             )
                             Column {
                                 Text(strings.wakeWordTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -240,7 +243,7 @@ fun SettingsScreen(
                             }
                         }
                         Switch(
-                            checked = preferences.wakeWordEnabled || isWakeRunning,
+                            checked = preferences.wakeWordEnabled && wakeEngineState != WakeEngineState.FAILED && wakeEngineState != WakeEngineState.STOPPED,
                             onCheckedChange = { enable ->
                                 if (!enable) {
                                     AriyaWakeWordService.stop(context)

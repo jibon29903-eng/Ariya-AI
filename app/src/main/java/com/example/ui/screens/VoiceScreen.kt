@@ -86,6 +86,7 @@ import com.example.domain.SuggestedActionType
 import com.example.model.AppLanguage
 import com.example.model.VoicePersona
 import com.example.service.AriyaWakeWordService
+import com.example.service.WakeEngineState
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.AriyaTopBar
@@ -127,6 +128,7 @@ fun VoiceScreen(
     val isSpeechReconnecting by viewModel.speechManager.isReconnecting.collectAsStateWithLifecycle()
 
     val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+    val wakeEngineState by AriyaWakeWordService.engineState.collectAsStateWithLifecycle()
     val isWakeReconnecting by AriyaWakeWordService.isReconnecting.collectAsStateWithLifecycle()
     val wakeErrorAfterRetries by AriyaWakeWordService.wakeErrorAfterRetries.collectAsStateWithLifecycle()
     val wakeCount by AriyaWakeWordService.wakeCount.collectAsStateWithLifecycle()
@@ -266,7 +268,7 @@ fun VoiceScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AriyaTopBar(
-                title = "${strings.tileVoiceAi} V4.0 • ${preferences.voicePersona.displayName(lang)}",
+                title = "${strings.tileVoiceAi} V5.0 • ${preferences.voicePersona.displayName(lang)}",
                 subtitle = "${preferences.voicePersona.subtitle(lang)} • ${preferences.controlMode.label(lang)}",
                 actions = {
                     if (history.isNotEmpty()) {
@@ -564,18 +566,21 @@ fun VoiceScreen(
                                 val quickCommands = when (lang) {
                                     AppLanguage.BENGALI -> listOf(
                                         "হোয়াটসঅ্যাপ খোলো",
+                                        "Game Mode চালু করো",
                                         "ওয়াইফাই সেটিংস খোলো",
                                         "ফেসবুক পোস্ট বানাও",
                                         "স্ক্রিনে কী আছে বলো"
                                     )
                                     AppLanguage.ENGLISH -> listOf(
                                         "Open WhatsApp",
+                                        "Start Game Mode",
                                         "Open WiFi settings",
                                         "Create a Facebook post",
                                         "Analyze screen"
                                     )
                                     AppLanguage.ARABIC -> listOf(
                                         "افتح واتساب",
+                                        "شغل وضع الألعاب",
                                         "افتح إعدادات واي فاي",
                                         "اصنع منشور فيسبوك",
                                         "اشرح الشاشة"
@@ -597,10 +602,13 @@ fun VoiceScreen(
                     }
                 }
 
-                // V4.0 Hello ARIYA Wake Word Engine Card
+                // V5.0 Hello ARIYA Wake Word Engine Card (honest state: never fake LISTENING)
                 item {
+                    val isWakeTrulyListening = wakeEngineState == WakeEngineState.LISTENING
+                    val isWakeFailed = wakeEngineState == WakeEngineState.FAILED || wakeErrorAfterRetries != null
+                    val isWakeActiveSwitch = preferences.wakeWordEnabled && wakeEngineState != WakeEngineState.STOPPED && !isWakeFailed
                     FuturisticCard(
-                        accentBorder = isWakeRunning,
+                        accentBorder = isWakeTrulyListening,
                         cornerRadius = 24.dp,
                         contentPadding = 18.dp
                     ) {
@@ -617,7 +625,7 @@ fun VoiceScreen(
                                 Icon(
                                     Icons.Filled.Hearing,
                                     contentDescription = null,
-                                    tint = if (isWakeRunning) MaterialTheme.colorScheme.secondary else extended.goldLight
+                                    tint = if (isWakeTrulyListening) MaterialTheme.colorScheme.secondary else extended.goldLight
                                 )
                                 Column {
                                     Text(strings.wakeWordTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -625,7 +633,7 @@ fun VoiceScreen(
                                 }
                             }
                             Switch(
-                                checked = preferences.wakeWordEnabled || isWakeRunning,
+                                checked = isWakeActiveSwitch,
                                 onCheckedChange = ::handleWakeWordToggle,
                                 modifier = Modifier.testTag("voice_wake_word_switch")
                             )
@@ -637,15 +645,26 @@ fun VoiceScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val badgeText = when {
-                                isWakeRunning && isWakeReconnecting && wakeErrorAfterRetries == null -> strings.wakeWordReconnecting
-                                isWakeRunning -> "${strings.wakeWordActiveBadge} ($wakeCount)"
+                                isWakeFailed -> strings.wakeWordFailedBadge
+                                wakeEngineState == WakeEngineState.RECONNECTING || isWakeReconnecting -> strings.wakeWordReconnecting
+                                wakeEngineState == WakeEngineState.LISTENING -> "${strings.wakeWordActiveBadge} ($wakeCount)"
+                                wakeEngineState == WakeEngineState.STARTING || isWakeRunning -> strings.wakeWordStartingBadge
                                 else -> strings.wakeWordStandbyBadge
                             }
                             StatusBadge(
                                 text = badgeText,
-                                active = isWakeRunning && !isWakeReconnecting && wakeErrorAfterRetries == null
+                                active = isWakeTrulyListening
                             )
-                            if (isWakeRunning) {
+                            if (isWakeFailed) {
+                                OutlinedButton(
+                                    onClick = { AriyaWakeWordService.retryNow(context) },
+                                    modifier = Modifier.testTag("voice_wake_word_retry_button")
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = strings.retry, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.retry)
+                                }
+                            } else if (isWakeRunning || wakeEngineState != WakeEngineState.STOPPED) {
                                 OutlinedButton(
                                     onClick = { handleWakeWordToggle(false) },
                                     modifier = Modifier.testTag("voice_wake_word_stop_button")
@@ -664,7 +683,7 @@ fun VoiceScreen(
                 }
 
                 val isReconnectingNow = (isSpeechReconnecting && speechError == null) ||
-                    (isWakeRunning && isWakeReconnecting && wakeErrorAfterRetries == null)
+                    (wakeEngineState == WakeEngineState.RECONNECTING && wakeErrorAfterRetries == null)
                 if (isReconnectingNow) {
                     item {
                         FuturisticCard(cornerRadius = 24.dp) {

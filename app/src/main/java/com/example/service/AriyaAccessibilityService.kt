@@ -53,6 +53,11 @@ class AriyaAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Passive inspection only; never intercept passwords or trigger hidden actions.
+        if (event == null || event.isPassword) return
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg.isNotBlank() && pkg != packageName) {
+            _currentForegroundPackage.value = pkg
+        }
     }
 
     override fun onInterrupt() {
@@ -65,6 +70,7 @@ class AriyaAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         _isServiceConnected.value = false
+        _currentForegroundPackage.value = ""
         if (instance === this) {
             instance = null
         }
@@ -74,6 +80,7 @@ class AriyaAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         serviceScope.cancel()
         _isServiceConnected.value = false
+        _currentForegroundPackage.value = ""
         if (instance === this) {
             instance = null
         }
@@ -83,6 +90,10 @@ class AriyaAccessibilityService : AccessibilityService() {
     fun inspectVisibleNodes(): List<AccessibleUiNodeInfo> {
         if (_isEmergencyStopped.value) return emptyList()
         val root = rootInActiveWindow ?: return emptyList()
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg.isNotBlank() && pkg != packageName) {
+            _currentForegroundPackage.value = pkg
+        }
         val collected = mutableListOf<AccessibleUiNodeInfo>()
         collectNodes(root, collected, maxNodes = 60)
         _inspectedNodes.value = collected
@@ -333,6 +344,9 @@ class AriyaAccessibilityService : AccessibilityService() {
 
         private val _inspectedNodes = MutableStateFlow<List<AccessibleUiNodeInfo>>(emptyList())
         val inspectedNodes: StateFlow<List<AccessibleUiNodeInfo>> = _inspectedNodes.asStateFlow()
+
+        private val _currentForegroundPackage = MutableStateFlow("")
+        val currentForegroundPackage: StateFlow<String> = _currentForegroundPackage.asStateFlow()
 
         private val _lastActionStatus = MutableStateFlow("")
         val lastActionStatus: StateFlow<String> = _lastActionStatus.asStateFlow()

@@ -1,0 +1,255 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.ai.StreamChunkEvent
+import com.example.di.AppContainer
+import com.example.model.AccessibleUiNodeInfo
+import com.example.model.AppLanguage
+import com.example.model.AriyaModuleId
+import com.example.model.ControlMode
+import com.example.model.InstalledGameApp
+import com.example.service.AriyaAccessibilityService
+import com.example.service.AriyaFloatingBubbleService
+import com.example.service.AriyaScreenCaptureService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+private const val GAME_VM_TAG = "GameAssistantVM"
+
+class GameAssistantViewModel(private val container: AppContainer) : ViewModel() {
+    val gameManager = container.gameAssistantManager
+    val actionEngine = container.androidActionEngine
+
+    val isGameModeActive: StateFlow<Boolean> = gameManager.isGameModeActive
+    val installedGames: StateFlow<List<InstalledGameApp>> = gameManager.installedGames
+    val activeGame: StateFlow<InstalledGameApp?> = gameManager.activeGame
+    val detectedForegroundApp: StateFlow<InstalledGameApp?> = gameManager.detectedForegroundApp
+
+    private val _guidanceText = MutableStateFlow("")
+    val guidanceText: StateFlow<String> = _guidanceText.asStateFlow()
+
+    private val _isAnalyzing = MutableStateFlow(false)
+    val isAnalyzing: StateFlow<Boolean> = _isAnalyzing.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow("")
+    val statusBanner: StateFlow<String> = _statusBanner.asStateFlow()
+
+    private val _visibleNodes = MutableStateFlow<List<AccessibleUiNodeInfo>>(emptyList())
+    val visibleNodes: StateFlow<List<AccessibleUiNodeInfo>> = _visibleNodes.asStateFlow()
+
+    private var activeJob: Job? = null
+
+    init {
+        refreshGames()
+    }
+
+    fun refreshGames() {
+        gameManager.refreshInstalledGames()
+    }
+
+    fun selectGame(game: InstalledGameApp) {
+        gameManager.selectGame(game)
+    }
+
+    fun setManualGame(title: String) {
+        gameManager.setManualGame(title)
+    }
+
+    fun toggleGameMode(enable: Boolean) {
+        if (enable) {
+            gameManager.startGameMode()
+        } else {
+            gameManager.stopGameMode()
+        }
+    }
+
+    fun launchSelectedGame(language: AppLanguage) {
+        val (_, msg) = gameManager.launchSelectedGame(language)
+        _statusBanner.value = msg
+    }
+
+    fun toggleFloatingGameHelper(enable: Boolean, language: AppLanguage) {
+        if (enable) {
+            val started = AriyaFloatingBubbleService.start(container.appContext)
+            if (started) {
+                gameManager.startGameMode()
+                _statusBanner.value = when (language) {
+                    AppLanguage.BENGALI -> "ফ্লোটিং গেম হেল্পার চালু হয়েছে। যেকোনো গেমের ওপর থেকে বাবলে ট্যাপ করুন।"
+                    AppLanguage.ENGLISH -> "Floating Game Helper started. Tap the floating orb over any game."
+                    AppLanguage.ARABIC -> "تم تشغيل المساعد العائم للألعاب. اضغط على الفقاعة فوق أي لعبة."
+                }
+            }
+        } else {
+            AriyaFloatingBubbleService.stop(container.appContext)
+            _statusBanner.value = when (language) {
+                AppLanguage.BENGALI -> "ফ্লোটিং গেম হেল্পার বন্ধ করা হয়েছে।"
+                AppLanguage.ENGLISH -> "Floating Game Helper stopped."
+                AppLanguage.ARABIC -> "تم إيقاف المساعد العائم للألعاب."
+            }
+        }
+    }
+
+    fun analyzeGameScreen(focusOnMission: Boolean, speakAloud: Boolean = true) {
+        val bitmap = AriyaScreenCaptureService.latestScreenshot.value
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            val lang = prefs.language
+            val aiLang = prefs.aiResponseLanguage
+            if (!prefs.screenShareFeatureEnabled || !AriyaScreenCaptureService.isSharing.value || bitmap == null) {
+                val msg = when (lang) {
+                    AppLanguage.BENGALI -> "গেমের স্ক্রিন পড়তে আগে নিচে অথবা 'স্ক্রিন কন্ট্রোল' থেকে Screen Share চালু করুন (অথবা নিচে আপনার প্রশ্ন লিখে জিজ্ঞাসা করুন)।"
+                    AppLanguage.ENGLISH -> "Start Screen Share first so ARIYA can read your game screen, or ask a question about the game below."
+                    AppLanguage.ARABIC -> "قم بتشغيل مشاركة الشاشة أولاً ليتمكن ARIYA من قراءة شاشة اللعبة، أو اكتب سؤالك بالأسفل."
+                }
+                _statusBanner.value = msg
+                return@launch
+            }
+
+            _isAnalyzing.value = true
+            _guidanceText.value = ""
+            try {
+                val prompt = gameManager.buildScreenVisionPrompt(aiLang, focusOnMission)
+                var finalResult = ""
+                container.ariyaBrain.explainImageStream(
+                    bitmap = bitmap,
+                    userQuestion = prompt,
+                    language = aiLang,
+                    moduleId = AriyaModuleId.GAME_ASSISTANT
+                ).collect { event ->
+                    when (event) {
+                        is StreamChunkEvent.Delta -> _guidanceText.value = event.accumulatedText
+                        is StreamChunkEvent.Completed -> finalResult = event.fullText
+                    }
+                }
+                if (finalResult.isNotBlank() && speakAloud) {
+                    container.speechManager.speak(
+                        text = finalResult,
+                        language = aiLang,
+                        persona = prefs.voicePersona,
+                        speedMultiplier = prefs.voiceSpeedMultiplier,
+                        pitchMultiplier = prefs.voicePitchMultiplier
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(GAME_VM_TAG, "Game screen analysis failed", e)
+                _statusBanner.value = container.ariyaBrain.formatUserFriendlyError(e, lang)
+            } finally {
+                _isAnalyzing.value = false
+            }
+        }
+    }
+
+    fun askGameQuestion(question: String, speakAloud: Boolean = true) {
+        val clean = question.trim()
+        if (clean.isEmpty()) return
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            val aiLang = prefs.aiResponseLanguage
+            val gameName = activeGame.value?.label?.takeIf { it.isNotBlank() }
+            val fullPrompt = if (gameName != null) {
+                "Game: $gameName. User question: $clean"
+            } else {
+                clean
+            }
+
+            _isAnalyzing.value = true
+            _guidanceText.value = ""
+            try {
+                var finalText = ""
+                container.ariyaBrain.streamChatReply(
+                    userMessage = fullPrompt,
+                    historyMessages = emptyList(),
+                    moduleId = AriyaModuleId.GAME_ASSISTANT,
+                    language = aiLang,
+                    voicePersona = prefs.voicePersona,
+                    memories = emptyList(),
+                    userName = prefs.displayUserName(aiLang),
+                    modelProfile = prefs.aiModelProfile
+                ).collect { event ->
+                    when (event) {
+                        is StreamChunkEvent.Delta -> _guidanceText.value = event.accumulatedText
+                        is StreamChunkEvent.Completed -> finalText = event.fullText
+                    }
+                }
+                if (finalText.isNotBlank() && speakAloud) {
+                    container.speechManager.speak(
+                        text = finalText,
+                        language = aiLang,
+                        persona = prefs.voicePersona,
+                        speedMultiplier = prefs.voiceSpeedMultiplier,
+                        pitchMultiplier = prefs.voicePitchMultiplier
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(GAME_VM_TAG, "Game question failed", e)
+                _statusBanner.value = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
+            } finally {
+                _isAnalyzing.value = false
+            }
+        }
+    }
+
+    fun inspectGameAccessibilityUi(language: AppLanguage) {
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            if (prefs.controlMode != ControlMode.ADVANCED) {
+                _statusBanner.value = when (language) {
+                    AppLanguage.BENGALI -> "দৃশ্যমান মেনু স্ক্যান করতে Settings-এ Advanced Mode চালু থাকতে হবে।"
+                    AppLanguage.ENGLISH -> "Enable Advanced Mode in Settings to inspect accessible game UI nodes."
+                    AppLanguage.ARABIC -> "فعّل الوضع المتقدم في الإعدادات لفحص عناصر واجهة اللعبة."
+                }
+                return@launch
+            }
+            val service = AriyaAccessibilityService.instance
+            if (service == null || !prefs.accessibilityFeatureEnabled) {
+                _statusBanner.value = when (language) {
+                    AppLanguage.BENGALI -> "গেম সাধারণত কাস্টম গ্রাফিক্স ইঞ্জিন ব্যবহার করে; বাটন পড়তে চাইলে Accessibility চালু করুন, অথবা ভিজ্যুয়াল গাইডের জন্য Screen Share ব্যবহার করুন।"
+                    AppLanguage.ENGLISH -> "Accessibility is off. Note: many games draw custom canvas UI without Accessibility nodes—use Screen Share for full visual guidance."
+                    AppLanguage.ARABIC -> "إمكانية الوصول غير مفعّلة. تستخدم معظم الألعاب رسومات مخصصة؛ استخدم مشاركة الشاشة للشرح البصري الكامل."
+                }
+                return@launch
+            }
+            val nodes = service.inspectVisibleNodes()
+            _visibleNodes.value = nodes
+            gameManager.refreshForegroundDetection()
+            if (nodes.isEmpty()) {
+                _statusBanner.value = when (language) {
+                    AppLanguage.BENGALI -> "এই মুহূর্তে কোনো ক্লিকযোগ্য অ্যান্ড্রয়েড UI নোড পাওয়া যায়নি (গেম স্ক্রিনে থাকলে Screen Share ব্যবহার করে ভিজ্যুয়াল গাইড নিন)।"
+                    AppLanguage.ENGLISH -> "No standard clickable Android nodes exposed right now. Use Screen Share for visual game menu guidance."
+                    AppLanguage.ARABIC -> "لا توجد عناصر أندرويد قياسية ظاهرة حاليًا. استخدم مشاركة الشاشة للتوجيه البصري."
+                }
+            }
+        }
+    }
+
+    fun performSafeNodeClick(label: String) {
+        val service = AriyaAccessibilityService.instance ?: return
+        val (_, msg) = service.clickNodeByLabel(label)
+        _statusBanner.value = msg
+    }
+
+    fun stopSpeaking() {
+        container.speechManager.stopSpeaking()
+    }
+
+    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return GameAssistantViewModel(container) as T
+        }
+    }
+}

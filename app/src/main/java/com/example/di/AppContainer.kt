@@ -14,6 +14,7 @@ import com.example.data.repository.ShortcutRepository
 import com.example.data.repository.TradingRepository
 import com.example.domain.AndroidActionEngine
 import com.example.domain.AriyaCommandCoordinator
+import com.example.domain.GameAssistantManager
 import com.example.security.SecureVault
 import com.example.voice.AriyaSpeechManager
 
@@ -33,7 +34,10 @@ class AppContainer(context: Context) {
     val ariyaBrain: AriyaBrain by lazy { AriyaBrain() }
     val speechManager: AriyaSpeechManager by lazy { AriyaSpeechManager(appContext) }
     val androidActionEngine: AndroidActionEngine by lazy { AndroidActionEngine(appContext) }
+    val gameAssistantManager: GameAssistantManager by lazy {
+        GameAssistantManager(appContext, androidActionEngine)
+    }
     val commandCoordinator: AriyaCommandCoordinator by lazy {
-        AriyaCommandCoordinator(appContext, ariyaBrain, androidActionEngine)
+        AriyaCommandCoordinator(appContext, ariyaBrain, androidActionEngine, gameAssistantManager)
     }
 }

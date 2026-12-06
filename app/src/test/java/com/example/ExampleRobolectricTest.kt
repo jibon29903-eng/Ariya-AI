@@ -8,18 +8,24 @@ import android.os.Looper
 import android.speech.SpeechRecognizer
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.ai.AriyaBrain
 import com.example.data.local.AriyaDatabase
 import com.example.data.repository.SecurityLogRepository
 import com.example.data.repository.ShortcutRepository
+import com.example.domain.AndroidActionEngine
 import com.example.domain.AppTargetId
 import com.example.domain.ExtendedLocalizedStrings
 import com.example.domain.ExtendedUiStrings
+import com.example.domain.GameAssistantManager
 import com.example.domain.LocalizedStrings
 import com.example.domain.UiStrings
 import com.example.domain.UniversalAppAutomationEngine
 import com.example.model.AppLanguage
+import com.example.model.CommandIntentType
+import com.example.model.GameVoiceAction
 import com.example.security.SecureVault
 import com.example.service.AriyaWakeWordService
+import com.example.service.WakeEngineState
 import com.example.voice.AriyaSpeechManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,12 +46,12 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `read string and v4_0_1 version from context`() {
+    fun `read string and v5_0 version from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("Ariya AI", appName)
-        assertEquals(6, BuildConfig.VERSION_CODE)
-        assertEquals("4.0.1", BuildConfig.VERSION_NAME)
+        assertEquals(7, BuildConfig.VERSION_CODE)
+        assertEquals("5.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -169,7 +175,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `wake word service auto-reconnects on code 11 with exponential backoff and resets on success`() {
+    fun `wake word service stays honest on start, caps retries at 5, and recovers via manual retry`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
 
@@ -181,11 +187,15 @@ class ExampleRobolectricTest {
             }
             service.onStartCommand(startIntent, 0, 1)
             assertTrue(AriyaWakeWordService.isRunning.value)
+            // Must NOT fake LISTENING before onReadyForSpeech
+            assertFalse(AriyaWakeWordService.isListeningForWake.value)
+            assertEquals(WakeEngineState.STARTING, AriyaWakeWordService.engineState.value)
 
-            // 1st ERROR_SERVER_DISCONNECTED (11) -> schedules 500ms, stays running, no red error
+            // 1st ERROR_SERVER_DISCONNECTED (11) -> schedules 500ms, stays RECONNECTING, no red error
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
             assertTrue(AriyaWakeWordService.isRunning.value)
             assertTrue(AriyaWakeWordService.isReconnecting.value)
+            assertEquals(WakeEngineState.RECONNECTING, AriyaWakeWordService.engineState.value)
             assertEquals(1, AriyaWakeWordService.consecutiveFailures.value)
             assertEquals(500L, AriyaWakeWordService.currentBackoffMs.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
@@ -193,9 +203,10 @@ class ExampleRobolectricTest {
                 Shadows.shadowOf(Looper.getMainLooper()).nextScheduledTaskTime > java.time.Duration.ZERO
             )
 
-            // 2nd..5th failures -> exponential backoff 1000, 2000, 4000, 5000 (capped)
+            // 2nd..4th failures -> exponential backoff 1000, 2000, 4000
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
             assertEquals(1000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(WakeEngineState.RECONNECTING, AriyaWakeWordService.engineState.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
 
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
@@ -206,15 +217,28 @@ class ExampleRobolectricTest {
             assertEquals(4000L, AriyaWakeWordService.currentBackoffMs.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
 
+            // 5th failure STOPS infinite retry loop cleanly and transitions to FAILED
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
-            assertEquals(5000L, AriyaWakeWordService.currentBackoffMs.value)
             assertEquals(5, AriyaWakeWordService.consecutiveFailures.value)
+            assertFalse(AriyaWakeWordService.isReconnecting.value)
+            assertFalse(AriyaWakeWordService.isListeningForWake.value)
+            assertFalse(service.shouldKeepListening)
+            assertEquals(WakeEngineState.FAILED, AriyaWakeWordService.engineState.value)
             assertEquals(SpeechRecognizer.ERROR_SERVER_DISCONNECTED, AriyaWakeWordService.wakeErrorAfterRetries.value)
-            assertTrue(AriyaWakeWordService.isRunning.value)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(6000))
+            assertEquals(WakeEngineState.FAILED, AriyaWakeWordService.engineState.value)
+            assertEquals(5, AriyaWakeWordService.consecutiveFailures.value)
+            assertFalse(AriyaWakeWordService.isReconnecting.value)
 
-            // 6th failure remains capped at 5000ms
-            service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
-            assertEquals(5000L, AriyaWakeWordService.currentBackoffMs.value)
+            // Manual Retry resets failures, clears error, and moves back to STARTING
+            val retryIntent = Intent(app, AriyaWakeWordService::class.java).apply {
+                action = AriyaWakeWordService.ACTION_RETRY
+            }
+            service.onStartCommand(retryIntent, 0, 2)
+            assertEquals(0, AriyaWakeWordService.consecutiveFailures.value)
+            assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
+            assertTrue(service.shouldKeepListening)
+            assertEquals(WakeEngineState.STARTING, AriyaWakeWordService.engineState.value)
 
             // Successful listen resets backoff back to 500ms and clears failure count & error
             service.handleRecognitionResults(listOf("hello ariya"))
@@ -227,10 +251,11 @@ class ExampleRobolectricTest {
             val stopIntent = Intent(app, AriyaWakeWordService::class.java).apply {
                 action = AriyaWakeWordService.ACTION_STOP
             }
-            service.onStartCommand(stopIntent, 0, 2)
+            service.onStartCommand(stopIntent, 0, 3)
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(6000))
             assertFalse(AriyaWakeWordService.isRunning.value)
             assertFalse(AriyaWakeWordService.isReconnecting.value)
+            assertEquals(WakeEngineState.STOPPED, AriyaWakeWordService.engineState.value)
             assertEquals(0, AriyaWakeWordService.consecutiveFailures.value)
             assertEquals(
                 java.time.Duration.ZERO,
@@ -266,5 +291,59 @@ class ExampleRobolectricTest {
         } finally {
             manager.destroy()
         }
+    }
+
+    @Test
+    fun `ariya brain routes universal game voice commands across languages`() {
+        val brain = AriyaBrain()
+
+        val startBn = brain.quickLocalIntentMatch("Game Mode চালু করো", AppLanguage.BENGALI)
+        assertEquals(CommandIntentType.GAME_ASSISTANT, startBn?.intentType)
+        assertEquals(GameVoiceAction.START_GAME_MODE.name, startBn?.targetName)
+
+        val stopBn = brain.quickLocalIntentMatch("Game Mode বন্ধ করো", AppLanguage.BENGALI)
+        assertEquals(CommandIntentType.GAME_ASSISTANT, stopBn?.intentType)
+        assertEquals(GameVoiceAction.STOP_GAME_MODE.name, stopBn?.targetName)
+
+        val whatToDo = brain.quickLocalIntentMatch("এই গেমে কী করতে হবে?", AppLanguage.BENGALI)
+        assertEquals(CommandIntentType.GAME_ASSISTANT, whatToDo?.intentType)
+        assertEquals(GameVoiceAction.WHAT_TO_DO.name, whatToDo?.targetName)
+
+        val settingsBn = brain.quickLocalIntentMatch("গেমের সেটিংস দেখাও", AppLanguage.BENGALI)
+        assertEquals(CommandIntentType.GAME_ASSISTANT, settingsBn?.intentType)
+        assertEquals(GameVoiceAction.SHOW_SETTINGS.name, settingsBn?.targetName)
+
+        val explainBn = brain.quickLocalIntentMatch("স্ক্রিনটা বুঝিয়ে বলো", AppLanguage.BENGALI)
+        assertEquals(CommandIntentType.GAME_ASSISTANT, explainBn?.intentType)
+        assertEquals(GameVoiceAction.EXPLAIN_SCREEN.name, explainBn?.targetName)
+
+        val startEn = brain.quickLocalIntentMatch("Start Game Mode", AppLanguage.ENGLISH)
+        assertEquals(CommandIntentType.GAME_ASSISTANT, startEn?.intentType)
+        assertEquals(GameVoiceAction.START_GAME_MODE.name, startEn?.targetName)
+    }
+
+    @Test
+    fun `game assistant manager tracks game mode and keeps EN and AR prompts clean`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = GameAssistantManager(context, AndroidActionEngine(context))
+        val bengaliRegex = Regex("[\\u0980-\\u09FF]")
+
+        manager.setManualGame("Ludo Star")
+        assertEquals("Ludo Star", manager.activeGame.value?.label)
+        assertTrue(manager.activeGame.value?.isManualEntry == true)
+
+        manager.startGameMode()
+        assertTrue(manager.isGameModeActive.value)
+
+        val enPrompt = manager.buildScreenVisionPrompt(AppLanguage.ENGLISH, focusOnMission = true)
+        assertTrue(enPrompt.contains("Ludo Star"))
+        assertFalse(bengaliRegex.containsMatchIn(enPrompt))
+
+        val arPrompt = manager.buildScreenVisionPrompt(AppLanguage.ARABIC, focusOnMission = false)
+        assertTrue(arPrompt.contains("Ludo Star"))
+        assertFalse(bengaliRegex.containsMatchIn(arPrompt))
+
+        manager.stopGameMode()
+        assertFalse(manager.isGameModeActive.value)
     }
 }

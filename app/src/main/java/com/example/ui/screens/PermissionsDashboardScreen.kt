@@ -61,6 +61,7 @@ import com.example.service.AriyaAccessibilityService
 import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaScreenCaptureService
 import com.example.service.AriyaWakeWordService
+import com.example.service.WakeEngineState
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
@@ -88,6 +89,7 @@ fun PermissionsDashboardScreen(
     val isSharing by AriyaScreenCaptureService.isSharing.collectAsStateWithLifecycle()
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
     val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+    val wakeEngineState by AriyaWakeWordService.engineState.collectAsStateWithLifecycle()
     val isAccessibilityConnected by AriyaAccessibilityService.isServiceConnected.collectAsStateWithLifecycle()
     val isEmergencyStopped by AriyaAccessibilityService.isEmergencyStopped.collectAsStateWithLifecycle()
 
@@ -202,13 +204,21 @@ fun PermissionsDashboardScreen(
             }
 
             item {
+                val wakeTrulyListening = wakeEngineState == WakeEngineState.LISTENING
+                val wakeStatusLabel = when (wakeEngineState) {
+                    WakeEngineState.LISTENING -> strings.wakeWordActiveBadge
+                    WakeEngineState.STARTING -> strings.wakeWordStartingBadge
+                    WakeEngineState.RECONNECTING -> strings.wakeWordReconnecting
+                    WakeEngineState.FAILED -> strings.wakeWordFailedBadge
+                    WakeEngineState.STOPPED -> strings.wakeWordStandbyBadge
+                }
                 PermissionDashboardCard(
                     icon = Icons.Filled.Hearing,
                     title = loc("২. হ্যালো আরিয়া ওয়েক সার্ভিস", "2. Hello ARIYA Wake Service", "٢. خدمة التنبيه الصوتية"),
                     explanation = strings.wakeWordLimitationNote,
-                    statusLabel = if (isWakeRunning) strings.wakeWordActiveBadge else strings.wakeWordStandbyBadge,
-                    isActive = isWakeRunning && micGranted,
-                    featureEnabled = preferences.wakeWordEnabled && isWakeRunning,
+                    statusLabel = wakeStatusLabel,
+                    isActive = wakeTrulyListening && micGranted,
+                    featureEnabled = preferences.wakeWordEnabled && wakeEngineState != WakeEngineState.STOPPED && wakeEngineState != WakeEngineState.FAILED,
                     onToggleFeature = { enabled ->
                         if (enabled && !micGranted) {
                             permLauncher.launch(Manifest.permission.RECORD_AUDIO)

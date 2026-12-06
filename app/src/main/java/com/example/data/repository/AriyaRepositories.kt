@@ -304,6 +304,12 @@ class PluginRepository(private val pluginDao: PluginDao) {
             capabilitySummaryEn = "Polite message & email composer"
         ),
         AriyaPluginSpec(
+            moduleId = AriyaModuleId.GAME_ASSISTANT,
+            declaredPermissions = listOf("MEDIA_PROJECTION", "SYSTEM_ALERT_WINDOW"),
+            capabilitySummaryBn = "যেকোনো অ্যান্ড্রয়েড গেমে স্ক্রিন বুঝে ভয়েস গাইড ও নিরাপদ সহায়তা",
+            capabilitySummaryEn = "Universal game screen guide, voice coaching & safe controls"
+        ),
+        AriyaPluginSpec(
             moduleId = AriyaModuleId.TRADING_GUARD,
             declaredPermissions = listOf("LOCAL_STORAGE"),
             capabilitySummaryBn = "Quotex Real Market শিক্ষামূলক অনুশীলন ও রিস্ক গার্ড",

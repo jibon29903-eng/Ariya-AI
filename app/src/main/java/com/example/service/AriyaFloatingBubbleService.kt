@@ -62,11 +62,14 @@ class AriyaFloatingBubbleService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var titleLabel: TextView? = null
+    private var gameBannerLabel: TextView? = null
+    private var gameExplainBtn: Button? = null
     private var voiceButton: Button? = null
     private var cmdInputView: EditText? = null
     private var runButton: Button? = null
     private var chatChip: Button? = null
     private var screenChip: Button? = null
+    private var gameChip: Button? = null
     private var controlChip: Button? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -146,7 +149,7 @@ class AriyaFloatingBubbleService : Service() {
             gravity = Gravity.CENTER
             background = bubbleBg
             elevation = dp(10).toFloat()
-            contentDescription = "ARIYA AI V4.0 Floating Assistant"
+            contentDescription = "ARIYA AI V5.0 Floating Assistant"
         }
         val orbSize = dp(56)
 
@@ -207,7 +210,7 @@ class AriyaFloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTxt = TextView(this).apply {
-            text = "ARIYA AI V4.0"
+            text = "ARIYA AI V5.0"
             setTextColor(Color.parseColor("#F5C97B"))
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -228,6 +231,41 @@ class AriyaFloatingBubbleService : Service() {
         headerRow.addView(minimizeBtn, LinearLayout.LayoutParams(dp(44), dp(40)))
         headerRow.addView(closeBtn, LinearLayout.LayoutParams(dp(44), dp(40)))
         panel.addView(headerRow)
+
+        val gameStatusTxt = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.parseColor("#34D399"))
+            visibility = View.GONE
+        }
+        panel.addView(
+            gameStatusTxt,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        )
+
+        val gameExplainBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#133A2E"))
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.parseColor("#34D399"))
+        }
+        val gameAnalyzeBtn = Button(this).apply {
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#ECFDF5"))
+            background = gameExplainBg
+            visibility = View.GONE
+            setOnClickListener {
+                collapsePanel()
+                openMainApp(AriyaRoutes.GAME_ASSISTANT, quickCommand = QUICK_CMD_GAME_EXPLAIN)
+            }
+        }
+        panel.addView(
+            gameAnalyzeBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(6)
+            }
+        )
 
         val voiceBtnBg = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
@@ -302,12 +340,17 @@ class AriyaFloatingBubbleService : Service() {
             collapsePanel()
             openMainApp(AriyaRoutes.SCREEN_INTELLIGENCE)
         }
+        val gameShortcut = createMiniChip("") {
+            collapsePanel()
+            openMainApp(AriyaRoutes.GAME_ASSISTANT)
+        }
         val controlShortcut = createMiniChip("") {
             collapsePanel()
             openMainApp(AriyaRoutes.MOBILE_CONTROL)
         }
         shortcutsRow.addView(chatShortcut, LinearLayout.LayoutParams(0, dp(38), 1f))
         shortcutsRow.addView(screenShortcut, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
+        shortcutsRow.addView(gameShortcut, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
         shortcutsRow.addView(controlShortcut, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
         panel.addView(
             shortcutsRow,
@@ -323,11 +366,14 @@ class AriyaFloatingBubbleService : Service() {
         panelView = panel
         rootContainer = container
         titleLabel = titleTxt
+        gameBannerLabel = gameStatusTxt
+        gameExplainBtn = gameAnalyzeBtn
         voiceButton = voiceBtn
         cmdInputView = cmdInput
         runButton = runCmdBtn
         chatChip = chatShortcut
         screenChip = screenShortcut
+        gameChip = gameShortcut
         controlChip = controlShortcut
 
         applyLocalizedLabels(currentLanguage)
@@ -342,16 +388,31 @@ class AriyaFloatingBubbleService : Service() {
 
     private fun applyLocalizedLabels(language: AppLanguage) {
         val strings = LocalizedStrings.forLanguage(language)
+        val isGame = _isGameModeActive.value
+        val activeGameTitle = _activeGameTitle.value.trim()
         titleLabel?.text = strings.appHeaderVersion
         voiceButton?.text = "🎙 ${strings.tileVoiceAi}"
         cmdInputView?.hint = strings.askAriyaHint
         runButton?.text = strings.runAction
         chatChip?.text = strings.navChat
         screenChip?.text = strings.navScreen
+        gameChip?.text = strings.tileGameAssistant
         controlChip?.text = when (language) {
             AppLanguage.BENGALI -> "কন্ট্রোল"
             AppLanguage.ENGLISH -> "Control"
             AppLanguage.ARABIC -> "التحكم"
+        }
+
+        gameBannerLabel?.visibility = if (isGame) View.VISIBLE else View.GONE
+        gameExplainBtn?.visibility = if (isGame) View.VISIBLE else View.GONE
+        if (isGame) {
+            val gameTag = if (activeGameTitle.isNotEmpty()) "🎮 $activeGameTitle" else "🎮 Game Mode"
+            gameBannerLabel?.text = gameTag
+            gameExplainBtn?.text = when (language) {
+                AppLanguage.BENGALI -> "স্ক্রিন বুঝিয়ে বলো (Game AI)"
+                AppLanguage.ENGLISH -> "Explain Game Screen"
+                AppLanguage.ARABIC -> "اشرح شاشة اللعبة"
+            }
         }
     }
 
@@ -472,12 +533,31 @@ class AriyaFloatingBubbleService : Service() {
     companion object {
         const val ACTION_START = "com.example.ariya.FLOATING_START"
         const val ACTION_STOP = "com.example.ariya.FLOATING_STOP"
+        const val ACTION_REFRESH_MODE = "com.example.ariya.FLOATING_REFRESH_MODE"
         const val EXTRA_NAV_ROUTE = "extra_nav_route"
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
         const val EXTRA_QUICK_COMMAND = "extra_quick_command"
+        const val QUICK_CMD_GAME_EXPLAIN = "game_explain_screen"
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+        private val _isGameModeActive = MutableStateFlow(false)
+        val isGameModeActive: StateFlow<Boolean> = _isGameModeActive.asStateFlow()
+
+        private val _activeGameTitle = MutableStateFlow("")
+        val activeGameTitle: StateFlow<String> = _activeGameTitle.asStateFlow()
+
+        fun setGameModeActive(context: Context, active: Boolean, gameTitle: String = "") {
+            _isGameModeActive.value = active
+            _activeGameTitle.value = gameTitle
+            if (_isRunning.value && Settings.canDrawOverlays(context)) {
+                val intent = Intent(context, AriyaFloatingBubbleService::class.java).apply {
+                    action = ACTION_REFRESH_MODE
+                }
+                runCatching { context.startService(intent) }
+            }
+        }
 
         fun start(context: Context): Boolean {
             if (!Settings.canDrawOverlays(context)) return false
