@@ -77,6 +77,9 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.theme.AriyaTheme
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldSuccess
+import androidx.compose.foundation.layout.Box
+import com.example.domain.model.GameModeStatus
+import com.example.ui.components.FloatingGameBubble
 import com.example.ui.viewmodel.GameAssistantViewModel
 
 @Composable
@@ -93,6 +96,9 @@ fun GameAssistantScreen(
     val strings = LocalizedStrings.forLanguage(lang)
     val ext = ExtendedLocalizedStrings.forLanguage(lang)
     val extended = AriyaTheme.colors
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingLaunchPackage by viewModel.pendingLaunchPackage.collectAsStateWithLifecycle()
 
     val isGameModeActive by viewModel.isGameModeActive.collectAsStateWithLifecycle()
     val installedGames by viewModel.installedGames.collectAsStateWithLifecycle()
@@ -111,6 +117,22 @@ fun GameAssistantScreen(
 
     var manualGameInput by remember { mutableStateOf("") }
     var gameQuestion by remember { mutableStateOf("") }
+    var showInAppBubblePreview by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingLaunchPackage) {
+        if (pendingLaunchPackage != null) {
+            val pkg = viewModel.consumePendingLaunchPackage()
+            if (!pkg.isNullOrBlank()) {
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(launchIntent) }
+                } else {
+                    viewModel.actionEngine.openAppByQuery(pkg, lang)
+                }
+            }
+        }
+    }
 
     val screenShareLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -179,8 +201,34 @@ fun GameAssistantScreen(
             ) {
                 // 1. Game Mode Status + Floating Game Helper Card
                 item {
+                    val isStatusTrulyActive = uiState.status == GameModeStatus.ACTIVE
+                    val statusLabel = when (uiState.status) {
+                        GameModeStatus.ACTIVE -> ext.gameModeActive
+                        GameModeStatus.IDLE -> when (lang) {
+                            AppLanguage.BENGALI -> "স্ট্যান্ডবাই (নিষ্ক্রিয়)"
+                            AppLanguage.ENGLISH -> "Standby (Idle)"
+                            AppLanguage.ARABIC -> "جاهز (خامل)"
+                        }
+                        GameModeStatus.STARTING -> when (lang) {
+                            AppLanguage.BENGALI -> "শুরু হচ্ছে…"
+                            AppLanguage.ENGLISH -> "Starting…"
+                            AppLanguage.ARABIC -> "جارٍ البدء…"
+                        }
+                        GameModeStatus.PAUSED -> when (lang) {
+                            AppLanguage.BENGALI -> "সাময়িক স্থগিত"
+                            AppLanguage.ENGLISH -> "Paused"
+                            AppLanguage.ARABIC -> "متوقف مؤقتًا"
+                        }
+                        GameModeStatus.STOPPED -> ext.gameModeInactive
+                        GameModeStatus.ERROR -> when (lang) {
+                            AppLanguage.BENGALI -> "ত্রুটি"
+                            AppLanguage.ENGLISH -> "Error"
+                            AppLanguage.ARABIC -> "خطأ"
+                        }
+                    }
+
                     FuturisticCard(
-                        accentBorder = isGameModeActive,
+                        accentBorder = isStatusTrulyActive,
                         cornerRadius = 24.dp,
                         contentPadding = 18.dp
                     ) {
@@ -197,32 +245,32 @@ fun GameAssistantScreen(
                                 Icon(
                                     Icons.Filled.SportsEsports,
                                     contentDescription = null,
-                                    tint = if (isGameModeActive) EmeraldSuccess else extended.goldLight,
+                                    tint = if (isStatusTrulyActive) EmeraldSuccess else extended.goldLight,
                                     modifier = Modifier.size(30.dp)
                                 )
                                 Column {
                                     Text(
-                                        text = if (isGameModeActive) ext.gameModeActive else ext.gameModeInactive,
+                                        text = statusLabel,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = activeGame?.label ?: ext.gameSubtitle,
+                                        text = uiState.currentGameName ?: activeGame?.label ?: ext.gameSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                             Switch(
-                                checked = isGameModeActive,
+                                checked = isStatusTrulyActive,
                                 onCheckedChange = { viewModel.toggleGameMode(it) },
                                 modifier = Modifier.testTag("game_mode_switch")
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         StatusBadge(
-                            text = if (isGameModeActive) ext.gameModeActive else ext.gameModeInactive,
-                            active = isGameModeActive
+                            text = statusLabel,
+                            active = isStatusTrulyActive
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -436,6 +484,28 @@ fun GameAssistantScreen(
                             }
                         }
 
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.showLayoutTips(lang) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("game_layout_tips_button")
+                            ) {
+                                Text(ext.gameLayoutTipsBtn)
+                            }
+                            OutlinedButton(
+                                onClick = { showInAppBubblePreview = !showInAppBubblePreview },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("game_preview_bubble_button")
+                            ) {
+                                Text(if (showInAppBubblePreview) "Hide Orb" else "Preview Orb")
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = ext.gameQuickVoiceTitle,
@@ -509,7 +579,7 @@ fun GameAssistantScreen(
                     }
                 }
 
-                val activeGuide = visualGuide
+                val activeGuide = visualGuide ?: uiState.guide
                 if (activeGuide != null) {
                     item {
                         FuturisticCard(
@@ -540,19 +610,52 @@ fun GameAssistantScreen(
                                 color = EmeraldSuccess
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "${ext.gameGuideNextStepLabel}: ${activeGuide.nextStep}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "${ext.gameGuideWarningLabel}: ${activeGuide.warning}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.goldLight
-                            )
+                            if (activeGuide.nextSteps.isNotEmpty()) {
+                                Text(
+                                    text = "${ext.gameGuideNextStepLabel}:",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                activeGuide.nextSteps.forEach { step ->
+                                    Text(
+                                        text = "• $step",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "${ext.gameGuideNextStepLabel}: ${activeGuide.nextStep}",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            if (activeGuide.warnings.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "${ext.gameGuideWarningLabel}:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = extended.goldLight
+                                )
+                                activeGuide.warnings.forEach { warn ->
+                                    Text(
+                                        text = "⚠️ $warn",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.goldLight,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                                    )
+                                }
+                            } else if (activeGuide.warning.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "${ext.gameGuideWarningLabel}: ${activeGuide.warning}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extended.goldLight
+                                )
+                            }
                         }
                     }
-                } else if (isAnalyzing || guidanceText.isNotBlank()) {
+                } else if (isAnalyzing || guidanceText.isNotBlank() || uiState.spokenReply.isNotBlank()) {
                     item {
                         FuturisticCard(accentBorder = true, cornerRadius = 24.dp) {
                             Row(
@@ -579,9 +682,84 @@ fun GameAssistantScreen(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = guidanceText,
+                                text = if (guidanceText.isNotBlank()) guidanceText else uiState.spokenReply,
                                 style = MaterialTheme.typography.bodyLarge
                             )
+                        }
+                    }
+                }
+
+                if (!uiState.limitationNotice.isNullOrBlank()) {
+                    item {
+                        FuturisticCard(cornerRadius = 20.dp) {
+                            Text(
+                                text = uiState.limitationNotice.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.goldLight
+                            )
+                        }
+                    }
+                }
+
+                // Disclaimer on visual-only placement
+                item {
+                    FuturisticCard(cornerRadius = 20.dp) {
+                        Text(
+                            text = "ℹ️ ${ext.gameDisclaimer}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extended.goldLight
+                        )
+                    }
+                }
+
+                // Dedicated Honest Limitation Card
+                item {
+                    FuturisticCard(cornerRadius = 24.dp) {
+                        Text(
+                            text = ext.gameLimitationTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = extended.goldLight
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = ext.gameLimitationBody,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Action Log Card
+                if (uiState.actionLog.isNotEmpty()) {
+                    item {
+                        FuturisticCard(cornerRadius = 24.dp) {
+                            Text(
+                                text = ext.gameActionLogTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = extended.goldLight
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            uiState.actionLog.take(6).forEach { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = entry.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = entry.timeFormatted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -665,6 +843,22 @@ fun GameAssistantScreen(
                     }
                 }
             }
+        }
+
+        if (showInAppBubblePreview) {
+            FloatingGameBubble(
+                gameName = uiState.currentGameName.orEmpty(),
+                isListening = uiState.isListening,
+                onSendCommand = { cmd -> viewModel.onCommand(cmd) },
+                onVoiceClick = { viewModel.onCommand("গেমের স্ক্রিন বুঝিয়ে দাও") },
+                onExplainScreenClick = { viewModel.analyzeGameScreen(focusOnMission = false) },
+                onLayoutTipsClick = { viewModel.showLayoutTips(lang) },
+                onClose = { showInAppBubblePreview = false },
+                language = lang,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+            )
         }
     }
 }

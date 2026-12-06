@@ -136,7 +136,7 @@ object LocalizedStrings {
             navSettings = "সেটিংস",
             navScreen = "স্ক্রিন",
             navMemory = "মেমোরি",
-            appHeaderVersion = "ARIYA AI V6.0",
+            appHeaderVersion = "ARIYA AI V6.1",
             welcomeBack = "আসসালামু আলাইকুম",
             homeGreetingFull = "আসসালামু আলাইকুম! আমি ARIYA AI। কীভাবে সাহায্য করতে পারি?",
             ariyaSubtitle = "আমি আরিয়া AI — আপনার ব্যক্তিগত স্মার্ট সহায়ক",

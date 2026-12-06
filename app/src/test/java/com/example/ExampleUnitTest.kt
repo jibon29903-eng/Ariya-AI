@@ -234,5 +234,83 @@ class ExampleUnitTest {
         assertEquals("লাল ডোরাকাটা টাইলস মিলিয়ে স্কোর বাড়ানো", guide.goal)
         assertEquals("বাম দিকের নীল রত্নটি ডানে সরান", guide.nextStep)
         assertEquals("সীমিত মুভ বাকি আছে, আগে নিচের সারি দেখুন", guide.warning)
+        assertEquals(listOf("বাম দিকের নীল রত্নটি ডানে সরান"), guide.nextSteps)
+        assertEquals(listOf("সীমিত মুভ বাকি আছে, আগে নিচের সারি দেখুন"), guide.warnings)
+    }
+
+    @Test
+    fun gameGuidanceEngine_detectsLanguageViaUnicodeAccurately() {
+        val engine = com.example.domain.GameGuidanceEngine(null)
+        assertEquals(AppLanguage.BENGALI, engine.detectLanguage("গেমের স্ক্রিন বুঝিয়ে দাও"))
+        assertEquals(AppLanguage.BENGALI, engine.detectLanguage("লেআউট টিপস দাও"))
+        assertEquals(AppLanguage.ARABIC, engine.detectLanguage("اشرح شاشة اللعبة"))
+        assertEquals(AppLanguage.ARABIC, engine.detectLanguage("نصائح التخطيط"))
+        assertEquals(AppLanguage.ENGLISH, engine.detectLanguage("Explain current screen"))
+        assertEquals(AppLanguage.ENGLISH, engine.detectLanguage("Start game mode"))
+    }
+
+    @Test
+    fun gameGuidanceEngine_classifiesAllIntentsAndPermittedActions() {
+        val engine = com.example.domain.GameGuidanceEngine(null)
+
+        // START_GAME_MODE
+        val startBn = engine.process("গেম মোড চালু করো")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.START_GAME_MODE, startBn.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.NONE, startBn.permittedAction)
+
+        val startEn = engine.process("start game mode")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.START_GAME_MODE, startEn.intent)
+
+        // STOP_GAME_MODE
+        val stopBn = engine.process("গেম মোড বন্ধ করো")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.STOP_GAME_MODE, stopBn.intent)
+
+        val stopEn = engine.process("stop game mode")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.STOP_GAME_MODE, stopEn.intent)
+
+        // EXPLAIN_SCREEN
+        val explainBn = engine.process("স্ক্রিনটা বুঝিয়ে বলো")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.EXPLAIN_SCREEN, explainBn.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.EXPLAIN_CURRENT_SCREEN, explainBn.permittedAction)
+
+        // SHOW_SETTINGS
+        val settingsBn = engine.process("গেম সেটিংস দেখাও")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.SHOW_SETTINGS, settingsBn.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.OPEN_GAME_SETTINGS, settingsBn.permittedAction)
+
+        // LAYOUT_TIPS
+        val layoutEn = engine.process("layout tips")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.LAYOUT_TIPS, layoutEn.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.SHOW_LAYOUT_TIPS, layoutEn.permittedAction)
+        assertNotNull(layoutEn.guide)
+        assertTrue(layoutEn.guide!!.warnings.any { it.contains("manual") })
+
+        // OPEN_GAME
+        val openEn = engine.process("open game Subway Surfers")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.OPEN_GAME, openEn.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.OPEN_GAME, openEn.permittedAction)
+        assertEquals("Subway Surfers", openEn.actionParam)
+
+        // UNKNOWN
+        val unknown = engine.process("tell me a random story")
+        assertEquals(com.example.domain.model.GameGuidanceIntent.UNKNOWN, unknown.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.NONE, unknown.permittedAction)
+    }
+
+    @Test
+    fun gameGuidanceEngine_honestlyRefusesWhenFlagSecureIsActive() {
+        val engine = com.example.domain.GameGuidanceEngine(null)
+        val secureScreen = com.example.domain.model.ScreenSummary(hasSecureFlag = true)
+
+        val resBn = engine.process("স্ক্রিনটা বুঝিয়ে বলো", secureScreen)
+        assertEquals(com.example.domain.model.GameGuidanceIntent.EXPLAIN_SCREEN, resBn.intent)
+        assertEquals(com.example.domain.model.GamePermittedAction.NONE, resBn.permittedAction)
+        assertTrue(resBn.spokenReply.contains("FLAG_SECURE") || resBn.spokenReply.contains("সুরক্ষিত"))
+        assertTrue(resBn.spokenReply.contains("বর্ণনা"))
+
+        val resEn = engine.process("explain screen", secureScreen)
+        assertEquals(com.example.domain.model.GamePermittedAction.NONE, resEn.permittedAction)
+        assertTrue(resEn.spokenReply.contains("FLAG_SECURE") || resEn.spokenReply.contains("protected"))
+        assertTrue(resEn.spokenReply.contains("describe"))
     }
 }

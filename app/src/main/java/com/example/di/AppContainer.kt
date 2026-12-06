@@ -56,6 +56,9 @@ class AppContainer(context: Context) {
     val gameAssistantManager: GameAssistantManager by lazy {
         GameAssistantManager(appContext, androidActionEngine)
     }
+    val gameGuidanceEngine: com.example.domain.GameGuidanceEngine by lazy {
+        com.example.domain.GameGuidanceEngine(appContext)
+    }
     val commandCoordinator: AriyaCommandCoordinator by lazy {
         AriyaCommandCoordinator(appContext, ariyaBrain, androidActionEngine, gameAssistantManager)
     }

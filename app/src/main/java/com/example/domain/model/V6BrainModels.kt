@@ -173,17 +173,45 @@ data class BrainCommandEnvelope(
 
 data class GameVisualGuide(
     val goal: String,
-    val nextStep: String,
-    val warning: String
+    val nextSteps: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val nextStep: String = nextSteps.firstOrNull().orEmpty(),
+    val warning: String = warnings.firstOrNull().orEmpty()
 ) {
+    constructor(goal: String, nextStep: String, warning: String) : this(
+        goal = goal,
+        nextSteps = if (nextStep.isNotBlank()) listOf(nextStep) else emptyList(),
+        warnings = if (warning.isNotBlank()) listOf(warning) else emptyList(),
+        nextStep = nextStep,
+        warning = warning
+    )
+
     companion object {
         fun fromVisionResponse(rawText: String, language: AppLanguage): GameVisualGuide {
             val text = rawText.trim()
             if (text.isEmpty()) {
                 return when (language) {
-                    AppLanguage.BENGALI -> GameVisualGuide("তথ্য নেই", "আবার বিশ্লেষণ করুন", "কোনো ঝুঁকি চিহ্নিত হয়নি")
-                    AppLanguage.ENGLISH -> GameVisualGuide("No data", "Analyze screen again", "No warning detected")
-                    AppLanguage.ARABIC -> GameVisualGuide("لا توجد بيانات", "أعد تحليل الشاشة", "لا توجد تحذيرات")
+                    AppLanguage.BENGALI -> GameVisualGuide(
+                        goal = "তথ্য নেই",
+                        nextSteps = listOf("আবার বিশ্লেষণ করুন"),
+                        warnings = listOf("কোনো ঝুঁকি চিহ্নিত হয়নি"),
+                        nextStep = "আবার বিশ্লেষণ করুন",
+                        warning = "কোনো ঝুঁকি চিহ্নিত হয়নি"
+                    )
+                    AppLanguage.ENGLISH -> GameVisualGuide(
+                        goal = "No data",
+                        nextSteps = listOf("Analyze screen again"),
+                        warnings = listOf("No warning detected"),
+                        nextStep = "Analyze screen again",
+                        warning = "No warning detected"
+                    )
+                    AppLanguage.ARABIC -> GameVisualGuide(
+                        goal = "لا توجد بيانات",
+                        nextSteps = listOf("أعد تحليل الشاشة"),
+                        warnings = listOf("لا توجد تحذيرات"),
+                        nextStep = "أعد تحليل الشاشة",
+                        warning = "لا توجد تحذيرات"
+                    )
                 }
             }
             val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -210,7 +238,13 @@ data class GameVisualGuide(
                     AppLanguage.ENGLISH -> "Play fairly; never use cheats or bypasses."
                     AppLanguage.ARABIC -> "العب بنزاهة وتجنب أي غش."
                 }
-            return GameVisualGuide(goal = goal, nextStep = nextStep, warning = warning)
+            return GameVisualGuide(
+                goal = goal,
+                nextSteps = if (nextStep.isNotBlank()) listOf(nextStep) else emptyList(),
+                warnings = if (warning.isNotBlank()) listOf(warning) else emptyList(),
+                nextStep = nextStep,
+                warning = warning
+            )
         }
     }
 }

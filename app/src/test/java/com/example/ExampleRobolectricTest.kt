@@ -46,13 +46,40 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `read string and v6_0 version from context`() {
+    fun `read string and v6_1 version from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("Ariya AI", appName)
-        assertEquals(9, BuildConfig.VERSION_CODE)
-        assertEquals("6.0", BuildConfig.VERSION_NAME)
-        assertEquals("ARIYA AI V6.0", LocalizedStrings.forLanguage(AppLanguage.BENGALI).appHeaderVersion)
+        assertEquals(10, BuildConfig.VERSION_CODE)
+        assertEquals("6.1", BuildConfig.VERSION_NAME)
+        assertEquals("ARIYA AI V6.1", LocalizedStrings.forLanguage(AppLanguage.BENGALI).appHeaderVersion)
+    }
+
+    @Test
+    fun `game assistant viewModel never shows fake active status and tracks current game`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val container = com.example.di.AppContainer(context)
+        val viewModel = com.example.ui.viewmodel.GameAssistantViewModel(container)
+
+        // 1. Initial status MUST be IDLE (never fake ACTIVE)
+        assertEquals(com.example.domain.model.GameModeStatus.IDLE, viewModel.uiState.value.status)
+        assertFalse(viewModel.isGameModeActive.value)
+
+        // 2. currentGameName resolves selectedGame over detectedGame
+        assertNull(viewModel.uiState.value.currentGameName)
+        val ludo = com.example.model.InstalledGameApp("Ludo King", "com.ludo")
+        viewModel.selectGame(ludo)
+        assertEquals("Ludo King", viewModel.uiState.value.currentGameName)
+
+        // 3. toggleGameMode(true) -> ACTIVE
+        viewModel.toggleGameMode(true)
+        assertEquals(com.example.domain.model.GameModeStatus.ACTIVE, viewModel.uiState.value.status)
+        assertTrue(viewModel.isGameModeActive.value)
+
+        // 4. toggleGameMode(false) -> STOPPED
+        viewModel.toggleGameMode(false)
+        assertEquals(com.example.domain.model.GameModeStatus.STOPPED, viewModel.uiState.value.status)
+        assertFalse(viewModel.isGameModeActive.value)
     }
 
     @Test

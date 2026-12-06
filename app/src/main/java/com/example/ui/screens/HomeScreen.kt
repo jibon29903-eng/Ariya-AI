@@ -590,7 +590,7 @@ fun HomeScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${AriyaModuleId.GAME_ASSISTANT.title(lang)} • V6.0",
+                                    text = "${AriyaModuleId.GAME_ASSISTANT.title(lang)} • V6.1",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = extended.goldLight

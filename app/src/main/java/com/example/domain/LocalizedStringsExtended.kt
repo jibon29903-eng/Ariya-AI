@@ -180,7 +180,12 @@ data class ExtendedUiStrings(
     val porcupineStatusFallback: String,
     val lowBatteryPauseLabel: String,
     val lowBatteryPauseDesc: String,
-    val lowBatteryPausedWarning: String
+    val lowBatteryPausedWarning: String,
+    val gameLayoutTipsBtn: String,
+    val gameDisclaimer: String,
+    val gameLimitationTitle: String,
+    val gameLimitationBody: String,
+    val gameActionLogTitle: String
 )
 
 object ExtendedLocalizedStrings {
@@ -188,7 +193,7 @@ object ExtendedLocalizedStrings {
         AppLanguage.BENGALI -> ExtendedUiStrings(
             hubTitle = "অটোমেশন ও স্টুডিও হাব",
             hubSubtitle = "Facebook, Instagram, WhatsApp, ক্যাপশন এবং কাস্টম শর্টকাট",
-            hubBadge = "V6.0 হাব",
+            hubBadge = "V6.1 হাব",
             quickSocialAppsTitle = "Facebook ও Instagram অটোমেশন",
             multiAppWorkflowTitle = "মাল্টি-অ্যাপ ওয়ার্কফ্লো ইঞ্জিন",
             multiAppWorkflowDesc = "গ্যালারি বা ভিডিও নির্বাচন → AI ক্যাপশন ও হ্যাশট্যাগ → চূড়ান্ত সম্মতিতে টার্গেট অ্যাপে পাঠানো",
@@ -295,7 +300,7 @@ object ExtendedLocalizedStrings {
             securityWipeTitle = "লোকাল ডেটা মুছে ফেলুন",
             settingsProfileCardTitle = "ব্যক্তিগত পরিচয়",
             settingsNameHint = "আপনার নাম",
-            settingsAboutTitle = "ARIYA AI V6.0 সম্পর্কে",
+            settingsAboutTitle = "ARIYA AI V6.1 সম্পর্কে",
             settingsAboutBody = "প্রাইভেসি-ফার্স্ট বাংলা, ইংরেজি ও আরবি পার্সোনাল AI অ্যাসিস্ট্যান্ট। Firebase AI Logic ও Android-নেটিভ কন্ট্রোল।",
             gameTitle = "ইউনিভার্সাল গেম অ্যাসিস্ট্যান্ট",
             gameSubtitle = "যেকোনো অ্যান্ড্রয়েড গেমে স্ক্রিন বুঝে ভয়েস গাইড, মিশন ব্যাখ্যা ও নিরাপদ সহায়তা",
@@ -345,13 +350,18 @@ object ExtendedLocalizedStrings {
             porcupineStatusFallback = "বর্তমানে SpeechRecognizer ফলব্যাক সক্রিয়",
             lowBatteryPauseLabel = "লো-ব্যাটারি Wake সুরক্ষা (<=১৫%)",
             lowBatteryPauseDesc = "ব্যাটারি ১৫% বা কম হলে ও চার্জার না থাকলে স্বয়ংক্রিয়ভাবে Wake সার্ভিস বিরতি দেয়",
-            lowBatteryPausedWarning = "ব্যাটারি ১৫% বা তার কম থাকায় Wake সার্ভিস স্বয়ংক্রিয়ভাবে থামানো হয়েছে।"
+            lowBatteryPausedWarning = "ব্যাটারি ১৫% বা তার কম থাকায় Wake সার্ভিস স্বয়ংক্রিয়ভাবে থামানো হয়েছে।",
+            gameLayoutTipsBtn = "লেআউট ও ডেকোরেশন টিপস",
+            gameDisclaimer = "ইন-গেম বিল্ডিং বা সাজসজ্জা ভিজ্যুয়াল গাইড দিয়ে সাহায্য করা হয়, কোনো অটোমেটিক ড্র্যাগ-ড্রপ বা ক্যানভাস অটোমেশন করা হয় না।",
+            gameLimitationTitle = "গেম ও ক্যানভাস অটোমেশনের সীমাবদ্ধতা",
+            gameLimitationBody = "অধিকাংশ মোবাইল গেম কাস্টম গ্রাফিক্স ক্যানভাসে চলে। এ কারণে অ্যান্ড্রয়েড অ্যাক্সেসিবিলিটি সার্ভিস গেমের ভেতরের ভবন পড়তে পারে না এবং ক্যানভাসে স্বয়ংক্রিয় ড্র্যাগ-ড্রপ নিরাপত্তা ও অ্যান্টি-চিট নিয়মে নিষিদ্ধ। ARIYA স্ক্রিন দেখে কৌশলগত পরামর্শ ও লেআউট গাইড দেয়, কিন্তু ভবন বসানোর কাজটি খেলোয়াড়কেই নিজের হাতে করতে হয়।",
+            gameActionLogTitle = "অ্যাকশন ও গাইডের লগ"
         )
 
         AppLanguage.ENGLISH -> ExtendedUiStrings(
             hubTitle = "Automation & Studio Hub",
             hubSubtitle = "Facebook, Instagram, WhatsApp, captions, and custom shortcuts",
-            hubBadge = "V6.0 Hub",
+            hubBadge = "V6.1 Hub",
             quickSocialAppsTitle = "Facebook & Instagram Automation",
             multiAppWorkflowTitle = "Multi-App Workflow Engine",
             multiAppWorkflowDesc = "Pick media/video → Generate AI caption & hashtags → Review & send with confirmation",
@@ -458,7 +468,7 @@ object ExtendedLocalizedStrings {
             securityWipeTitle = "Wipe Local Data",
             settingsProfileCardTitle = "Personal Profile",
             settingsNameHint = "Your Name",
-            settingsAboutTitle = "About ARIYA AI V6.0",
+            settingsAboutTitle = "About ARIYA AI V6.1",
             settingsAboutBody = "Privacy-first Bengali, English & Arabic personal AI assistant powered by Firebase AI Logic and Android native controls.",
             gameTitle = "Universal Game Assistant",
             gameSubtitle = "Screen-aware voice coaching, mission explanations & safe assistance for any Android game",
@@ -508,13 +518,18 @@ object ExtendedLocalizedStrings {
             porcupineStatusFallback = "SpeechRecognizer fallback currently active",
             lowBatteryPauseLabel = "Low-Battery Wake Guard (<=15%)",
             lowBatteryPauseDesc = "Automatically pauses wake service at <=15% battery when not charging",
-            lowBatteryPausedWarning = "Wake Word auto-paused because battery is <=15% and not charging."
+            lowBatteryPausedWarning = "Wake Word auto-paused because battery is <=15% and not charging.",
+            gameLayoutTipsBtn = "Layout & Decoration Tips",
+            gameDisclaimer = "In-game building placement and decoration is visually guided; no automated canvas drag-and-drop is performed.",
+            gameLimitationTitle = "Game Canvas & Automation Limits",
+            gameLimitationBody = "Most mobile games render on a custom graphics surface that does not expose accessibility nodes, and Android security blocks automated canvas drag-and-drop. ARIYA provides strategic screen guidance and layout tips, while building placement is always done manually by the player.",
+            gameActionLogTitle = "Action & Guidance Log"
         )
 
         AppLanguage.ARABIC -> ExtendedUiStrings(
             hubTitle = "مركز الأتمتة والاستوديو",
             hubSubtitle = "فيسبوك، إنستغرام، واتساب، التسميات التوضيحية والاختصارات",
-            hubBadge = "مركز V6.0",
+            hubBadge = "مركز V6.1",
             quickSocialAppsTitle = "أتمتة فيسبوك وإنستغرام",
             multiAppWorkflowTitle = "محرك سير العمل متعدد التطبيقات",
             multiAppWorkflowDesc = "اختيار الوسائط ← إنشاء وصف ووسوم بالذكاء الاصطناعي ← مراجعة وإرسال بموافقتك",
@@ -621,7 +636,7 @@ object ExtendedLocalizedStrings {
             securityWipeTitle = "مسح البيانات المحلية",
             settingsProfileCardTitle = "الهوية الشخصية",
             settingsNameHint = "اسمك",
-            settingsAboutTitle = "حول ARIYA AI V6.0",
+            settingsAboutTitle = "حول ARIYA AI V6.1",
             settingsAboutBody = "مساعد شخصي يراعي الخصوصية بالبنغالية والإنجليزية والعربية، مدعوم بـ Firebase AI Logic وتحكم أندرويد الأصلي.",
             gameTitle = "مساعد الألعاب الشامل",
             gameSubtitle = "توجيه صوتي ذكي وقراءة شاشة اللعبة ومساعدة آمنة لأي لعبة أندرويد",
@@ -671,7 +686,12 @@ object ExtendedLocalizedStrings {
             porcupineStatusFallback = "يعمل حاليًا عبر بديل SpeechRecognizer",
             lowBatteryPauseLabel = "حماية البطارية المنخفضة (<=١٥٪)",
             lowBatteryPauseDesc = "إيقاف خدمة التنبيه تلقائيًا عندما تكون البطارية ١٥٪ أو أقل بدون شحن",
-            lowBatteryPausedWarning = "تم إيقاف خدمة التنبيه مؤقتًا بسبب انخفاض البطارية (<=١٥٪)."
+            lowBatteryPausedWarning = "تم إيقاف خدمة التنبيه مؤقتًا بسبب انخفاض البطارية (<=١٥٪).",
+            gameLayoutTipsBtn = "نصائح التصميم والتزيين",
+            gameDisclaimer = "يتم توجيه ترتيب المباني والتزيين بصريًا، دون أي سحب أو إفلات تلقائي على الشاشة.",
+            gameLimitationTitle = "حدود الألعاب والتحكم التلقائي",
+            gameLimitationBody = "تستخدم معظم ألعاب الجوال رسومات مخصصة لا تكشف عناصر إمكانية الوصول، وتمنع سياسات أندرويد والألعاب الأتمتة التلقائية على الشاشة. يقدم أريا إرشادات بصرية ونصائح تخطيطية، بينما يقوم اللاعب بوضع ونقل المباني يدويًا بنفسه.",
+            gameActionLogTitle = "سجل الإجراءات والإرشادات"
         )
     }
 }

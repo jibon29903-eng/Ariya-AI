@@ -65,6 +65,8 @@ class AriyaFloatingBubbleService : Service() {
     private var titleLabel: TextView? = null
     private var gameBannerLabel: TextView? = null
     private var gameExplainBtn: Button? = null
+    private var gameLayoutBtn: Button? = null
+    private var gameDisclaimerTxt: TextView? = null
     private var voiceButton: Button? = null
     private var cmdInputView: EditText? = null
     private var runButton: Button? = null
@@ -151,7 +153,7 @@ class AriyaFloatingBubbleService : Service() {
             gravity = Gravity.CENTER
             background = bubbleBg
             elevation = dp(10).toFloat()
-            contentDescription = "ARIYA AI V6.0 Floating Assistant"
+            contentDescription = "ARIYA AI V6.1 Floating Assistant"
         }
         val orbSize = dp(56)
 
@@ -212,7 +214,7 @@ class AriyaFloatingBubbleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTxt = TextView(this).apply {
-            text = "ARIYA AI V6.0"
+            text = "ARIYA AI V6.1"
             setTextColor(Color.parseColor("#F5C97B"))
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -266,6 +268,43 @@ class AriyaFloatingBubbleService : Service() {
             gameAnalyzeBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
                 topMargin = dp(6)
+            }
+        )
+
+        val gameLayoutBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#1E1B4B"))
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.parseColor("#8B5CF6"))
+        }
+        val gameTipsBtn = Button(this).apply {
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#E0E7FF"))
+            background = gameLayoutBg
+            visibility = View.GONE
+            setOnClickListener {
+                collapsePanel()
+                openMainApp(AriyaRoutes.GAME_ASSISTANT, quickCommand = QUICK_CMD_GAME_LAYOUT)
+            }
+        }
+        panel.addView(
+            gameTipsBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(6)
+            }
+        )
+
+        val disclaimerTxt = TextView(this).apply {
+            textSize = 10f
+            setTextColor(Color.parseColor("#F5C97B"))
+            visibility = View.GONE
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        panel.addView(
+            disclaimerTxt,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
             }
         )
 
@@ -391,6 +430,8 @@ class AriyaFloatingBubbleService : Service() {
         titleLabel = titleTxt
         gameBannerLabel = gameStatusTxt
         gameExplainBtn = gameAnalyzeBtn
+        gameLayoutBtn = gameTipsBtn
+        gameDisclaimerTxt = disclaimerTxt
         voiceButton = voiceBtn
         cmdInputView = cmdInput
         runButton = runCmdBtn
@@ -430,13 +471,25 @@ class AriyaFloatingBubbleService : Service() {
 
         gameBannerLabel?.visibility = if (isGame) View.VISIBLE else View.GONE
         gameExplainBtn?.visibility = if (isGame) View.VISIBLE else View.GONE
+        gameLayoutBtn?.visibility = if (isGame) View.VISIBLE else View.GONE
+        gameDisclaimerTxt?.visibility = if (isGame) View.VISIBLE else View.GONE
         if (isGame) {
             val gameTag = if (activeGameTitle.isNotEmpty()) "🎮 $activeGameTitle" else "🎮 Game Mode"
             gameBannerLabel?.text = gameTag
             gameExplainBtn?.text = when (language) {
-                AppLanguage.BENGALI -> "স্ক্রিন বুঝিয়ে বলো (Game AI)"
-                AppLanguage.ENGLISH -> "Explain Game Screen"
-                AppLanguage.ARABIC -> "اشرح شاشة اللعبة"
+                AppLanguage.BENGALI -> "📸 স্ক্রিন বুঝিয়ে বলো"
+                AppLanguage.ENGLISH -> "📸 Explain Game Screen"
+                AppLanguage.ARABIC -> "📸 اشرح شاشة اللعبة"
+            }
+            gameLayoutBtn?.text = when (language) {
+                AppLanguage.BENGALI -> "📐 লেআউট টিপস"
+                AppLanguage.ENGLISH -> "📐 Layout Tips"
+                AppLanguage.ARABIC -> "📐 نصائح التخطيط"
+            }
+            gameDisclaimerTxt?.text = when (language) {
+                AppLanguage.BENGALI -> "⚠️ প্লেসমেন্ট নির্দেশনা ভিজ্যুয়াল; বিল্ডিং বসানো ম্যানুয়াল।"
+                AppLanguage.ENGLISH -> "⚠️ Placement guidance is visual only; building is manual."
+                AppLanguage.ARABIC -> "⚠️ إرشادات التخطيط بصرية فقط؛ البناء يدوي."
             }
         }
     }
@@ -573,6 +626,7 @@ class AriyaFloatingBubbleService : Service() {
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
         const val EXTRA_QUICK_COMMAND = "extra_quick_command"
         const val QUICK_CMD_GAME_EXPLAIN = "game_explain_screen"
+        const val QUICK_CMD_GAME_LAYOUT = "game_layout_tips"
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()

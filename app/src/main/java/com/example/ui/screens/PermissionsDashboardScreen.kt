@@ -204,9 +204,9 @@ fun PermissionsDashboardScreen(
                 FuturisticCard {
                     Text(
                         text = loc(
-                            "Android ভার্সন পারমিশন ও সীমাবদ্ধতা ম্যাট্রিক্স (V6.0)",
-                            "Android Version Permission & Policy Matrix (V6.0)",
-                            "مصفوفة أذونات أندرويد والسياسات (V6.0)"
+                            "Android ভার্সন পারমিশন ও সীমাবদ্ধতা ম্যাট্রিক্স (V6.1)",
+                            "Android Version Permission & Policy Matrix (V6.1)",
+                            "مصفوفة أذونات أندرويد والسياسات (V6.1)"
                         ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
@@ -217,14 +217,23 @@ fun PermissionsDashboardScreen(
                         text = loc(
                             "• Android 13+ (API 33+): ফোরগ্রাউন্ড সার্ভিস দেখাতে POST_NOTIFICATIONS প্রয়োজন।\n" +
                                 "• Android 14+ (API 34+): মাইক ও স্ক্রিন শেয়ারের জন্য আলাদা foregroundServiceType (microphone / mediaProjection) ও প্রতি সেশনে MediaProjection সম্মতি প্রযোজ্য। ব্যাংকিং/OTP স্ক্রিনে FLAG_SECURE স্বয়ংক্রিয়ভাবে ব্লক করে।\n" +
+                                "• গেম অ্যাসিস্ট্যান্ট ও ওভারলে (SYSTEM_ALERT_WINDOW): চলমান গেমের ওপর ফ্লোটিং বাবল দেখানোর জন্য প্রয়োজন।\n" +
+                                "• গেম স্ক্রিন ভিশন ও সীমাবদ্ধতা (MediaProjection): গেম সাধারণত কাস্টম ক্যানভাসে আঁকা হয় যার কোনো অ্যান্ড্রয়েড Accessibility নোড থাকে না। তাই স্ক্রিন বিশ্লেষণের জন্য MediaProjection বাধ্যতামূলক।\n" +
+                                "• সততা ও ফেয়ার-প্লে নীতি: ARIYA কখনোই গেমে মেমরি ইঞ্জেকশন বা স্ক্রিপ্ট চালায় না। ফার্ম/সিটি লেআউটে বিল্ডিং বসানো সম্পূর্ণ ম্যানুয়াল—ARIYA শুধুমাত্র কৌশলগত ভিজ্যুয়াল গাইড দেয়।\n" +
                                 "• Google Play নীতিমালা: QUERY_ALL_PACKAGES ও PACKAGE_USAGE_STATS সীমাবদ্ধ হওয়ায় ARIYA শুধু অনুমোদিত লঞ্চার অ্যাপ তালিকা (<queries>) ও ব্যবহারকারীর চালু করা Accessibility সার্ভিস ব্যবহার করে।\n" +
                                 "• OEM ব্যাটারি ও অফলাইন বাংলা: Xiaomi/Oppo/Vivo/Samsung ফোনে ব্যাকগ্রাউন্ড সার্ভিস থামতে পারে এবং অফলাইন বাংলা ভয়েস Google Speech প্যাকের ওপর নির্ভরশীল।",
                             "• Android 13+ (API 33+): POST_NOTIFICATIONS is required for visible foreground status.\n" +
                                 "• Android 14+ (API 34+): Separate foregroundServiceType (microphone / mediaProjection) and per-session MediaProjection consent apply. FLAG_SECURE banking/OTP screens are automatically blocked.\n" +
+                                "• Game Assistant & Overlay (SYSTEM_ALERT_WINDOW): Required for the floating orb over games.\n" +
+                                "• Game Screen Vision & Limits (MediaProjection): Games draw on custom canvas with zero Android accessibility nodes. MediaProjection is required for visual screen analysis.\n" +
+                                "• Fair-Play & Manual Placement: ARIYA never injects code or runs automated tap bots. Building and tile placement in games is strictly manual; ARIYA provides visual strategic guidance only.\n" +
                                 "• Google Play Policy: QUERY_ALL_PACKAGES and PACKAGE_USAGE_STATS are restricted, so ARIYA only uses launcher <queries> and optional user-enabled Accessibility.\n" +
                                 "• OEM Battery & Offline Bengali: Xiaomi/Oppo/Vivo/Samsung phones may kill background services, and offline Bengali STT depends on device Google Speech language packs.",
                             "• أندرويد ١٣+: إذن الإشعارات مطلوب لإظهار خدمات المقدمة.\n" +
                                 "• أندرويد ١٤+: يتطلب نوع خدمة مقدمة منفصل للميكروفون ومشاركة الشاشة مع حظر تلقائي للشاشات المحمية FLAG_SECURE.\n" +
+                                "• مساعد الألعاب والفقاعة العائمة (SYSTEM_ALERT_WINDOW): مطلوب لإظهار الفقاعة العائمة فوق الألعاب.\n" +
+                                "• رؤية شاشة اللعبة والقيود (MediaProjection): ترسم الألعاب على لوحة مخصصة بدون عناصر وصول، لذا فإن مشاركة الشاشة ضرورية للتحليل البصري.\n" +
+                                "• اللعب النظيف والبناء اليدوي: لا يتدخل ARIYA في ذاكرة اللعبة ولا ينقر نيابة عنك. وضع المباني يدوي تمامًا؛ يقدم ARIYA إرشادات استراتيجية بصرية فقط.\n" +
                                 "• سياسات Google Play: لا نستخدم أذونات QUERY_ALL_PACKAGES أو PACKAGE_USAGE_STATS المقيدة، ونعتمد على استعلامات المشغل وخدمة إمكانية الوصول الاختيارية.\n" +
                                 "• بطارية الأجهزة واللغة: قد توقف بعض الشركات الخدمات في الخلفية وتعتمد ميزة الإملاء البنغالي بدون إنترنت على حزم الصوت في الجهاز."
                         ),

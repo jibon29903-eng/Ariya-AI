@@ -25,11 +25,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+import com.example.domain.model.GameActionLogEntry
+import com.example.domain.model.GameAssistantUiState
+import com.example.domain.model.GameGuidanceIntent
+import com.example.domain.model.GameModeStatus
+import com.example.domain.model.GamePermittedAction
+import com.example.domain.model.ScreenSummary
+import kotlinx.coroutines.flow.update
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 private const val GAME_VM_TAG = "GameAssistantVM"
 
 class GameAssistantViewModel(private val container: AppContainer) : ViewModel() {
     val gameManager = container.gameAssistantManager
     val actionEngine = container.androidActionEngine
+    val guidanceEngine = container.gameGuidanceEngine
 
     val isGameModeActive: StateFlow<Boolean> = gameManager.isGameModeActive
     val installedGames: StateFlow<List<InstalledGameApp>> = gameManager.installedGames
@@ -38,6 +50,12 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
 
     val isSharing: StateFlow<Boolean> = AriyaScreenCaptureService.isSharing
     val isSecureScreenBlocked: StateFlow<Boolean> = AriyaScreenCaptureService.isSecureScreenBlocked
+
+    private val _uiState = MutableStateFlow(GameAssistantUiState())
+    val uiState: StateFlow<GameAssistantUiState> = _uiState.asStateFlow()
+
+    private val _pendingLaunchPackage = MutableStateFlow<String?>(null)
+    val pendingLaunchPackage: StateFlow<String?> = _pendingLaunchPackage.asStateFlow()
 
     private val _guidanceText = MutableStateFlow("")
     val guidanceText: StateFlow<String> = _guidanceText.asStateFlow()
@@ -58,6 +76,37 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
 
     init {
         refreshGames()
+        viewModelScope.launch {
+            gameManager.activeGame.collect { active ->
+                _uiState.update { it.copy(selectedGame = active) }
+            }
+        }
+        viewModelScope.launch {
+            gameManager.detectedForegroundApp.collect { detected ->
+                _uiState.update { it.copy(detectedGame = detected) }
+            }
+        }
+        viewModelScope.launch {
+            gameManager.isGameModeActive.collect { active ->
+                _uiState.update { current ->
+                    val newStatus = if (active) {
+                        if (current.status == GameModeStatus.IDLE || current.status == GameModeStatus.STOPPED) {
+                            GameModeStatus.ACTIVE
+                        } else current.status
+                    } else {
+                        if (current.status == GameModeStatus.ACTIVE) {
+                            GameModeStatus.STOPPED
+                        } else current.status
+                    }
+                    current.copy(status = newStatus)
+                }
+            }
+        }
+        viewModelScope.launch {
+            AriyaFloatingBubbleService.isRunning.collect { running ->
+                _uiState.update { it.copy(isFloatingHelperEnabled = running) }
+            }
+        }
     }
 
     fun refreshGames() {
@@ -66,23 +115,119 @@ class GameAssistantViewModel(private val container: AppContainer) : ViewModel() 
 
     fun selectGame(game: InstalledGameApp) {
         gameManager.selectGame(game)
+        _uiState.update { it.copy(selectedGame = game) }
     }
 
     fun setManualGame(title: String) {
         gameManager.setManualGame(title)
     }
 
+    fun updateStatus(newStatus: GameModeStatus) {
+        _uiState.update { it.copy(status = newStatus) }
+        if (newStatus == GameModeStatus.ACTIVE) {
+            gameManager.startGameMode()
+        } else if (newStatus == GameModeStatus.STOPPED) {
+            gameManager.stopGameMode()
+        }
+    }
+
     fun toggleGameMode(enable: Boolean) {
         if (enable) {
             gameManager.startGameMode()
+            _uiState.update { it.copy(status = GameModeStatus.ACTIVE) }
         } else {
             gameManager.stopGameMode()
+            _uiState.update { it.copy(status = GameModeStatus.STOPPED) }
         }
     }
 
     fun launchSelectedGame(language: AppLanguage) {
         val (_, msg) = gameManager.launchSelectedGame(language)
         _statusBanner.value = msg
+        activeGame.value?.packageName?.takeIf { it.isNotBlank() }?.let {
+            _pendingLaunchPackage.value = it
+        }
+    }
+
+    fun consumePendingLaunchPackage(): String? {
+        val pkg = _pendingLaunchPackage.value
+        _pendingLaunchPackage.value = null
+        return pkg
+    }
+
+    fun onCommand(command: String, screen: ScreenSummary? = null) {
+        val clean = command.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val currentScreen = screen ?: ScreenSummary(
+                hasSecureFlag = AriyaScreenCaptureService.isSecureScreenBlocked.value,
+                hasScreenCapture = AriyaScreenCaptureService.isSharing.value && AriyaScreenCaptureService.latestScreenshot.value != null,
+                hasAccessibility = AriyaAccessibilityService.instance != null,
+                packageName = activeGame.value?.packageName.orEmpty(),
+                activityTitle = activeGame.value?.label
+            )
+            val guidance = guidanceEngine.process(clean, currentScreen)
+
+            val newStatus = when (guidance.intent) {
+                GameGuidanceIntent.START_GAME_MODE -> {
+                    gameManager.startGameMode()
+                    GameModeStatus.ACTIVE
+                }
+                GameGuidanceIntent.STOP_GAME_MODE -> {
+                    gameManager.stopGameMode()
+                    GameModeStatus.STOPPED
+                }
+                else -> _uiState.value.status
+            }
+
+            val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            val logEntry = GameActionLogEntry(
+                timeFormatted = timeStr,
+                message = "${guidance.intent.name}: ${guidance.permittedAction.name}"
+            )
+
+            _uiState.update { current ->
+                current.copy(
+                    status = newStatus,
+                    spokenReply = guidance.spokenReply,
+                    guide = guidance.guide ?: current.guide,
+                    limitationNotice = guidance.limitationNotice.orEmpty(),
+                    actionLog = (listOf(logEntry) + current.actionLog).take(50),
+                    errorMessage = null
+                )
+            }
+            _guidanceText.value = guidance.spokenReply
+            guidance.guide?.let { _visualGuide.value = it }
+
+            if (guidance.spokenReply.isNotBlank()) {
+                val prefs = container.preferencesRepository.preferences.first()
+                container.speechManager.speak(
+                    text = guidance.spokenReply,
+                    language = guidance.detectedLanguage,
+                    persona = prefs.voicePersona,
+                    speedMultiplier = prefs.voiceSpeedMultiplier,
+                    pitchMultiplier = prefs.voicePitchMultiplier
+                )
+            }
+
+            if (guidance.permittedAction == GamePermittedAction.OPEN_GAME) {
+                val pkg = guidance.actionParam
+                    ?: activeGame.value?.packageName
+                    ?: installedGames.value.firstOrNull()?.packageName
+                if (!pkg.isNullOrBlank()) {
+                    _pendingLaunchPackage.value = pkg
+                }
+            }
+        }
+    }
+
+    fun showLayoutTips(language: AppLanguage? = null) {
+        val prompt = when (language) {
+            AppLanguage.BENGALI -> "লেআউট টিপস"
+            AppLanguage.ARABIC -> "نصائح التخطيط"
+            else -> "layout tips"
+        }
+        onCommand(prompt)
     }
 
     fun toggleFloatingGameHelper(enable: Boolean, language: AppLanguage) {
