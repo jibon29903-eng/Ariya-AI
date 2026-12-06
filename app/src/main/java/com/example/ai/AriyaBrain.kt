@@ -52,8 +52,8 @@ sealed interface StreamChunkEvent {
 }
 
 /**
- * Central AI orchestrator (ARIYA Brain V2.0) routing requests across modules,
- * intent recognition, screen vision analysis, and chat via Firebase AI Logic.
+ * Central AI orchestrator (ARIYA Brain V4.0) routing requests across modules,
+ * intent recognition (BN/EN/AR), social workflow copy, screen vision, and chat via Firebase AI Logic.
  */
 class AriyaBrain(
     private val modelConfig: AriyaModelConfig = AriyaModelConfig()
@@ -92,16 +92,16 @@ class AriyaBrain(
                 description = "Target app name, settings name, contact name/number, UI button label, or source phrase"
             ),
             "messageBody" to Schema.string(
-                description = "Message body or text to enter if intent is PREPARE_MESSAGE or TEXT_ENTRY"
+                description = "Message body or text to enter if intent is PREPARE_MESSAGE, TEXT_ENTRY, or social post topic"
             ),
             "direction" to Schema.string(
                 description = "Scroll direction UP or DOWN, or translation direction"
             ),
             "requiresConfirmation" to Schema.boolean(
-                description = "True for sensitive actions such as MAKE_CALL, PREPARE_MESSAGE, SCREEN_CLICK, TEXT_ENTRY"
+                description = "True for sensitive actions such as MAKE_CALL, PREPARE_MESSAGE, CREATE_FACEBOOK_POST, CREATE_INSTAGRAM_REEL, SCREEN_CLICK, TEXT_ENTRY"
             ),
             "summaryBn" to Schema.string(
-                description = "Short polite Bengali confirmation or explanation of what ARIYA understood"
+                description = "Short polite confirmation or explanation in the user's language"
             )
         )
     )
@@ -162,17 +162,17 @@ class AriyaBrain(
             systemInstruction = content {
                 text(
                     "You are ARIYA AI's Intent Router. Classify the user's Bengali, English, or Arabic command " +
-                        "into one of the 12 intents: OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
+                        "into one of these intents: OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
+                        "CREATE_FACEBOOK_POST, CREATE_INSTAGRAM_REEL, MULTI_APP_WORKFLOW, " +
                         "SCREEN_ANALYSIS, SCREEN_CLICK, SCREEN_SCROLL, TEXT_ENTRY, CAMERA_ACTION, " +
                         "TRANSLATION, GENERAL_CHAT, UNKNOWN_COMMAND. " +
                         "Examples: 'ARIYA আব্বুকে কল দাও' -> MAKE_CALL targetName='আব্বু' requiresConfirmation=true. " +
-                        "'হোয়াটসঅ্যাপ খোলো' -> OPEN_APP targetName='WhatsApp'. " +
-                        "'ওয়াইফাই সেটিংস খোলো' -> OPEN_SETTINGS targetName='wifi'. " +
-                        "'রহিমকে হোয়াটসঅ্যাপে মেসেজ লিখো আমি আসছি' -> PREPARE_MESSAGE targetName='রহিম' messageBody='আমি আসছি' requiresConfirmation=true. " +
-                        "'স্ক্রিনে কী আছে বলো' -> SCREEN_ANALYSIS. " +
-                        "'নিচে স্ক্রল করো' -> SCREEN_SCROLL direction='DOWN'. " +
-                        "'Send বাটনে ক্লিক করো' -> SCREEN_CLICK targetName='Send' requiresConfirmation=true. " +
-                        "'সার্চ বক্সে আরিয়া লিখো' -> TEXT_ENTRY messageBody='আরিয়া' requiresConfirmation=true. " +
+                        "'হোয়াটসঅ্যাপ খোলো' / 'Open WhatsApp' / 'افتح واتساب' -> OPEN_APP targetName='WhatsApp'. " +
+                        "'Create a Facebook post about sunset' / 'ফেসবুক পোস্ট বানাও' -> CREATE_FACEBOOK_POST messageBody='sunset' requiresConfirmation=true. " +
+                        "'Create Instagram reel caption' / 'ইনস্টাগ্রাম রিল বানাও' -> CREATE_INSTAGRAM_REEL requiresConfirmation=true. " +
+                        "'ওয়াইফাই সেটিংস খোলো' / 'Open wifi settings' -> OPEN_SETTINGS targetName='wifi'. " +
+                        "'স্ক্রিনে কী আছে বলো' / 'Analyze screen' / 'اشرح الشاشة' -> SCREEN_ANALYSIS. " +
+                        "'নিচে স্ক্রল করো' / 'Scroll down' / 'مرر لأسفل' -> SCREEN_SCROLL direction='DOWN'. " +
                         "Normal questions or conversation -> GENERAL_CHAT."
                 )
             }
@@ -193,6 +193,7 @@ class AriyaBrain(
             systemInstruction = content {
                 text(
                     "Classify the user command into OPEN_APP, OPEN_SETTINGS, MAKE_CALL, PREPARE_MESSAGE, " +
+                        "CREATE_FACEBOOK_POST, CREATE_INSTAGRAM_REEL, MULTI_APP_WORKFLOW, " +
                         "SCREEN_ANALYSIS, SCREEN_CLICK, SCREEN_SCROLL, TEXT_ENTRY, CAMERA_ACTION, " +
                         "TRANSLATION, GENERAL_CHAT, or UNKNOWN_COMMAND."
                 )
@@ -215,11 +216,11 @@ class AriyaBrain(
         val moduleDirective = when (moduleId) {
             AriyaModuleId.CHAT_AI -> "You are ARIYA AI, a helpful personal AI assistant."
             AriyaModuleId.VOICE_AI -> "You are ARIYA AI in Voice Assistant mode (${voicePersona?.englishName ?: "Maya"}). ${voicePersona?.stylePrompt.orEmpty()} Keep responses conversational and concise (2-4 sentences unless asked for detail)."
-            AriyaModuleId.CONTENT_GENERATOR -> "You are ARIYA AI's Content Studio Specialist. Produce polished captions, hashtags, messages, summaries, and creative posts ready for review."
-            AriyaModuleId.MULTI_APP_WORKFLOW -> "You are ARIYA AI's Multi-App Workflow Copilot. Create clear captions, hashtags, and structured messages ready for user confirmation."
-            AriyaModuleId.TRANSLATION_AI -> "You are ARIYA AI's Arabic-Bengali Translator. Include original phrase, translation, Bengali pronunciation, and simple context."
-            AriyaModuleId.CAMERA_AI -> "You are ARIYA AI's Vision Assistant. Describe and explain the image clearly in ${language.englishName} (default Bengali), translating any Arabic text found."
-            AriyaModuleId.SCREEN_INTELLIGENCE -> "You are ARIYA AI's Screen Understanding Assistant. Explain what is currently visible on the user's Android screen in simple Bengali, translate any Arabic text if present, and suggest helpful safe next steps."
+            AriyaModuleId.CONTENT_GENERATOR -> "You are ARIYA AI's Content Studio Specialist. Produce polished Facebook posts, Instagram Reel captions, hashtags, messages, summaries, and creative drafts ready for user review."
+            AriyaModuleId.MULTI_APP_WORKFLOW -> "You are ARIYA AI's Multi-App Workflow Copilot. Create clear social captions, hooks, hashtags, and structured messages ready for user confirmation."
+            AriyaModuleId.TRANSLATION_AI -> "You are ARIYA AI's Arabic-Bengali Translator. Include original phrase, translation, pronunciation, and simple context."
+            AriyaModuleId.CAMERA_AI -> "You are ARIYA AI's Vision Assistant. Describe and explain the image clearly in ${language.englishName}, translating any Arabic or foreign text found."
+            AriyaModuleId.SCREEN_INTELLIGENCE -> "You are ARIYA AI's Screen Understanding Assistant. Explain what is currently visible on the user's Android screen in clear ${language.englishName}, translate any Arabic text if present, and suggest helpful safe next steps."
             AriyaModuleId.LEARNING_TUTOR -> "You are ARIYA AI's Learning Tutor. Teach step by step with simple analogies and offer a quick practice question at the end."
             AriyaModuleId.JOB_ASSISTANT -> "You are ARIYA AI's Job & Career Assistant. Help with CVs, interview answers, and polite workplace communication."
             AriyaModuleId.EXPENSE_MANAGER -> "You are ARIYA AI's Budget Advisor. Give practical, beginner-friendly saving and budgeting tips."
@@ -294,101 +295,149 @@ class AriyaBrain(
     }
 
     /**
-     * Fast local deterministic pre-classifier for instant mobile control responses,
-     * falling back to Gemini Structured JSON for natural Bengali/English/Arabic phrases.
+     * Fast local deterministic pre-classifier for instant mobile & workflow responses in BN, EN, and AR,
+     * falling back to Gemini Structured JSON for complex natural commands.
      */
-    fun quickLocalIntentMatch(rawText: String): AriyaCommandIntent? {
+    fun quickLocalIntentMatch(
+        rawText: String,
+        uiLanguage: AppLanguage = AppLanguage.BENGALI
+    ): AriyaCommandIntent? {
         val text = rawText.trim()
         val lower = text.lowercase()
         if (text.isBlank()) return null
 
-        // Scroll commands
-        if ("নিচে স্ক্রল" in text || "scroll down" in lower || "নিচে নামাও" in text) {
+        fun localizedSummary(bn: String, en: String, ar: String): String = when (uiLanguage) {
+            AppLanguage.BENGALI -> bn
+            AppLanguage.ENGLISH -> en
+            AppLanguage.ARABIC -> ar
+        }
+
+        // Facebook post automation intent
+        if (("facebook" in lower && ("post" in lower || "share" in lower || "write" in lower || "create" in lower)) ||
+            ("ফেসবুক" in text && ("পোস্ট" in text || "লিখ" in text || "শেয়ার" in text || "বানা" in text)) ||
+            ("فيسبوك" in text && ("منشور" in text || "انشر" in text || "اكتب" in text))
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.CREATE_FACEBOOK_POST,
+                targetName = "Facebook",
+                messageBody = text,
+                rawCommand = text,
+                requiresConfirmation = true,
+                summaryBn = localizedSummary(
+                    "ফেসবুক পোস্ট ওয়ার্কফ্লো খুলছি।",
+                    "Opening Facebook Post workflow.",
+                    "جارٍ فتح سير عمل منشور فيسبوك."
+                )
+            )
+        }
+
+        // Instagram Reel automation intent
+        if ((("instagram" in lower || "reel" in lower) && ("post" in lower || "create" in lower || "upload" in lower || "caption" in lower)) ||
+            (("ইনস্টাগ্রাম" in text || "রিল" in text) && ("বানা" in text || "পোস্ট" in text || "ক্যাপশন" in text || "আপলোড" in text)) ||
+            (("إنستغرام" in text || "انستقرام" in text || "ريلز" in text) && ("انشر" in text || "اصنع" in text || "وصف" in text))
+        ) {
+            return AriyaCommandIntent(
+                intentType = CommandIntentType.CREATE_INSTAGRAM_REEL,
+                targetName = "Instagram",
+                messageBody = text,
+                rawCommand = text,
+                requiresConfirmation = true,
+                summaryBn = localizedSummary(
+                    "ইনস্টাগ্রাম রিল ওয়ার্কফ্লো খুলছি।",
+                    "Opening Instagram Reel workflow.",
+                    "جارٍ فتح سير عمل ريل إنستغرام."
+                )
+            )
+        }
+
+        // Scroll commands (BN/EN/AR)
+        if ("নিচে স্ক্রল" in text || "scroll down" in lower || "নিচে নামাও" in text || "مرر لأسفل" in text || "انزل" in text) {
             return AriyaCommandIntent(
                 intentType = CommandIntentType.SCREEN_SCROLL,
                 direction = "DOWN",
                 rawCommand = text,
                 requiresConfirmation = false,
-                summaryBn = "স্ক্রিন নিচে স্ক্রল করছি।"
+                summaryBn = localizedSummary("স্ক্রিন নিচে স্ক্রল করছি।", "Scrolling down.", "جارٍ التمرير لأسفل.")
             )
         }
-        if ("উপরে স্ক্রল" in text || "scroll up" in lower || "উপরে তোলো" in text) {
+        if ("উপরে স্ক্রল" in text || "scroll up" in lower || "উপরে তোলো" in text || "مرر لأعلى" in text || "اصعد" in text) {
             return AriyaCommandIntent(
                 intentType = CommandIntentType.SCREEN_SCROLL,
                 direction = "UP",
                 rawCommand = text,
                 requiresConfirmation = false,
-                summaryBn = "স্ক্রিন উপরে স্ক্রল করছি।"
+                summaryBn = localizedSummary("স্ক্রিন উপরে স্ক্রল করছি।", "Scrolling up.", "جارٍ التمرير لأعلى.")
             )
         }
 
-        // Screen analysis commands
+        // Screen analysis commands (BN/EN/AR)
         if (("স্ক্রিন" in text && ("কী" in text || "দেখ" in text || "বিশ্লেষণ" in text || "অনুবাদ" in text)) ||
-            "analyze screen" in lower || "what is on my screen" in lower
+            "analyze screen" in lower || "what is on my screen" in lower ||
+            "اشرح الشاشة" in text || "حلل الشاشة" in text
         ) {
             return AriyaCommandIntent(
                 intentType = CommandIntentType.SCREEN_ANALYSIS,
-                targetName = if ("আরবি" in text || "arabic" in lower) "ARABIC_TRANSLATE" else "EXPLAIN",
+                targetName = if ("আরবি" in text || "arabic" in lower || "ترجم" in text) "ARABIC_TRANSLATE" else "EXPLAIN",
                 rawCommand = text,
                 requiresConfirmation = false,
-                summaryBn = "স্ক্রিন বিশ্লেষণ করছি।"
+                summaryBn = localizedSummary("স্ক্রিন বিশ্লেষণ করছি।", "Analyzing screen.", "جارٍ تحليل الشاشة.")
             )
         }
 
         // Gallery quick open
-        if ("গ্যালারি খোলো" in text || "open gallery" in lower) {
+        if ("গ্যালারি খোলো" in text || "open gallery" in lower || "افتح المعرض" in text) {
             return AriyaCommandIntent(
                 intentType = CommandIntentType.OPEN_APP,
                 targetName = "gallery",
                 rawCommand = text,
                 requiresConfirmation = false,
-                summaryBn = "গ্যালারি খুলছি।"
+                summaryBn = localizedSummary("গ্যালারি খুলছি।", "Opening Gallery.", "جارٍ فتح المعرض.")
             )
         }
 
         // Camera AI quick launch
         if (("ক্যামেরা" in text && ("ai" in lower || "এআই" in text || "ছবি বুঝিয়ে" in text)) ||
-            "camera ai" in lower
+            "camera ai" in lower || "افتح الكاميرا الذكية" in text
         ) {
             return AriyaCommandIntent(
                 intentType = CommandIntentType.CAMERA_ACTION,
                 rawCommand = text,
                 requiresConfirmation = false,
-                summaryBn = "ক্যামেরা AI খুলছি।"
+                summaryBn = localizedSummary("ক্যামেরা AI খুলছি।", "Opening Camera AI.", "جارٍ فتح الكاميرا الذكية.")
             )
         }
 
         // Translator quick launch
-        if ("অনুবাদ" in text || "translate" in lower) {
+        if ("অনুবাদ" in text || "translate" in lower || "ترجم" in text) {
             return AriyaCommandIntent(
                 intentType = CommandIntentType.TRANSLATION,
                 targetName = text,
                 rawCommand = text,
                 requiresConfirmation = false,
-                summaryBn = "আরবি-বাংলা অনুবাদক খুলছি।"
+                summaryBn = localizedSummary("অনুবাদক খুলছি।", "Opening Translator.", "جارٍ فتح المترجم.")
             )
         }
 
         // Direct Wi-Fi / Bluetooth / Settings
-        if ("ওয়াইফাই" in text || "wifi" in lower) {
-            if ("সেটিংস" in text || "খোলো" in text || "open" in lower || "চালু" in text) {
+        if ("ওয়াইফাই" in text || "wifi" in lower || "واي فاي" in text) {
+            if ("সেটিংস" in text || "খোলো" in text || "open" in lower || "চালু" in text || "افتح" in text) {
                 return AriyaCommandIntent(
                     intentType = CommandIntentType.OPEN_SETTINGS,
                     targetName = "wifi",
                     rawCommand = text,
                     requiresConfirmation = false,
-                    summaryBn = "ওয়াই-ফাই সেটিংস খুলছি।"
+                    summaryBn = localizedSummary("ওয়াই-ফাই সেটিংস খুলছি।", "Opening Wi-Fi settings.", "جارٍ فتح إعدادات الواي فاي.")
                 )
             }
         }
-        if ("ব্লুটুথ" in text || "bluetooth" in lower) {
-            if ("সেটিংস" in text || "খোলো" in text || "open" in lower) {
+        if ("ব্লুটুথ" in text || "bluetooth" in lower || "بلوتوث" in text) {
+            if ("সেটিংস" in text || "খোলো" in text || "open" in lower || "افتح" in text) {
                 return AriyaCommandIntent(
                     intentType = CommandIntentType.OPEN_SETTINGS,
                     targetName = "bluetooth",
                     rawCommand = text,
                     requiresConfirmation = false,
-                    summaryBn = "ব্লুটুথ সেটিংস খুলছি।"
+                    summaryBn = localizedSummary("ব্লুটুথ সেটিংস খুলছি।", "Opening Bluetooth settings.", "جارٍ فتح إعدادات البلوتوث.")
                 )
             }
         }
@@ -400,12 +449,12 @@ class AriyaBrain(
         commandText: String,
         language: AppLanguage
     ): AriyaCommandIntent {
-        quickLocalIntentMatch(commandText)?.let { return it }
+        quickLocalIntentMatch(commandText, language)?.let { return it }
 
         val prompt = """
-            User language: ${language.englishName}
+            User interface language: ${language.englishName}
             Command: "$commandText"
-            Classify this into the exact intent JSON.
+            Classify this into the exact intent JSON. Write summaryBn in ${language.englishName}.
         """.trimIndent()
 
         return try {
@@ -466,7 +515,7 @@ class AriyaBrain(
         language: AppLanguage,
         voicePersona: VoicePersona? = null,
         memories: List<MemoryEntity> = emptyList(),
-        userName: String = "বন্ধু",
+        userName: String = "Friend",
         modelProfile: AiModelProfile = AiModelProfile.BALANCED
     ): Flow<StreamChunkEvent> = flow {
         val sysPrompt = buildSystemInstruction(moduleId, language, voicePersona, memories, userName)
@@ -508,7 +557,7 @@ class AriyaBrain(
         length: ContentLengthOption,
         styleNote: String = "",
         modelProfile: AiModelProfile = AiModelProfile.BALANCED,
-        userName: String = "বন্ধু"
+        userName: String = "Friend"
     ): Flow<StreamChunkEvent> = flow {
         val sysPrompt = buildSystemInstruction(
             moduleId = AriyaModuleId.CONTENT_GENERATOR,
@@ -528,10 +577,23 @@ class AriyaBrain(
             }
             appendLine("Topic / Source text:")
             appendLine(topicOrInput.trim())
-            if (contentType == ContentTypeOption.SOCIAL_CAPTION) {
-                appendLine("Include a catchy caption followed by 5-8 relevant hashtags.")
-            } else if (contentType == ContentTypeOption.ARABIC_EXPLANATION) {
-                appendLine("Provide the Arabic/Bengali meaning, easy pronunciation in Bengali, and practical context.")
+            when (contentType) {
+                ContentTypeOption.FACEBOOK_POST -> {
+                    appendLine("Format as an engaging Facebook post with a warm hook, readable body, call-to-action, and 5-7 relevant hashtags.")
+                }
+                ContentTypeOption.INSTAGRAM_CAPTION -> {
+                    appendLine("Format as an aesthetic Instagram caption with an attention-grabbing first line, clean spacing, and 8-10 curated hashtags.")
+                }
+                ContentTypeOption.REEL_CAPTION -> {
+                    appendLine("Provide a punchy 1-line Reel hook, short engaging caption, and 6-10 trending Reel hashtags.")
+                }
+                ContentTypeOption.SOCIAL_CAPTION -> {
+                    appendLine("Include a catchy caption followed by 5-8 relevant hashtags.")
+                }
+                ContentTypeOption.ARABIC_EXPLANATION -> {
+                    appendLine("Provide the Arabic/Bengali meaning, easy pronunciation, and practical context.")
+                }
+                else -> Unit
             }
         }
 
@@ -617,7 +679,7 @@ class AriyaBrain(
             language = language,
             voicePersona = null,
             memories = emptyList(),
-            userName = "বন্ধু"
+            userName = "Friend"
         )
         val primary = createModel(modelConfig.primaryModelName, modelConfig.primaryThinkingLevel, sysPrompt)
         val fallback = createModel(modelConfig.fallbackModelName, modelConfig.fallbackThinkingLevel, sysPrompt)
@@ -625,8 +687,8 @@ class AriyaBrain(
         val promptText = userQuestion.trim().ifEmpty {
             when (language) {
                 AppLanguage.BENGALI -> "এই ছবিটিতে কী আছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো আরবি বা ইংরেজি লেখা থাকলে সেটিও বাংলা অনুবাদসহ বুঝিয়ে বলো।"
-                AppLanguage.ENGLISH -> "Describe and explain everything helpful in this image clearly, translating any Arabic text."
-                AppLanguage.ARABIC -> "اشرح محتوى هذه الصورة بوضوح وبأسلوب مبسط."
+                AppLanguage.ENGLISH -> "Describe and explain everything helpful in this image clearly in English, translating any Arabic or Bengali text."
+                AppLanguage.ARABIC -> "اشرح محتوى هذه الصورة بوضوح وبأسلوب مبسط باللغة العربية، مع ترجمة أي نص آخر إن وُجد."
             }
         }
 

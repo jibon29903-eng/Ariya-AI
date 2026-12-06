@@ -1,7 +1,6 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
@@ -10,15 +9,20 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
 import com.example.data.local.CustomShortcutEntity
 import com.example.di.AppContainer
+import com.example.domain.AppTargetId
 import com.example.domain.CommandExecutionOutcome
 import com.example.domain.PendingActionConfirmation
+import com.example.domain.UniversalAppAutomationEngine
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.model.ContentLengthOption
 import com.example.model.ContentToneOption
 import com.example.model.ContentTypeOption
+import com.example.model.WorkflowStepState
+import com.example.model.WorkflowStepStatus
 import com.example.ui.navigation.AriyaRoutes
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,19 +31,72 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class WorkflowPreset(val titleBn: String, val subtitleBn: String) {
+enum class WorkflowPreset(
+    val titleBn: String,
+    val titleEn: String,
+    val titleAr: String,
+    val subtitleBn: String,
+    val subtitleEn: String,
+    val subtitleAr: String,
+    val defaultTarget: String
+) {
+    FACEBOOK_POST_FLOW(
+        titleBn = "Facebook পোস্ট অটোমেশন",
+        titleEn = "Facebook Post Automation",
+        titleAr = "أتمتة منشور فيسبوك",
+        subtitleBn = "ছবি/বিষয় বাছাই → AI ফেসবুক পোস্ট ও হ্যাশট্যাগ → নিশ্চিত করে Facebook-এ খোলা",
+        subtitleEn = "Pick media/topic → AI Facebook post & hashtags → Review & open Facebook",
+        subtitleAr = "اختر وسائط/موضوع ← منشور فيسبوك ووسوم ← مراجعة وفتح فيسبوك",
+        defaultTarget = "Facebook"
+    ),
+    INSTAGRAM_REEL_FLOW(
+        titleBn = "Gallery Video → Instagram Reel",
+        titleEn = "Gallery Video → Instagram Reel",
+        titleAr = "فيديو المعرض ← ريل إنستغرام",
+        subtitleBn = "গ্যালারি ভিডিও বাছাই → AI রিলস ক্যাপশন ও হুক → নিশ্চিত করে Instagram-এ খোলা",
+        subtitleEn = "Pick gallery video → AI Reel hook & caption → Review & open Instagram",
+        subtitleAr = "اختر فيديو المعرض ← خطاف ووصف ريلز ← مراجعة وفتح إنستغرام",
+        defaultTarget = "Instagram"
+    ),
     MEDIA_CAPTION_SHARE(
         titleBn = "ভিডিও / ছবি ক্যাপশন ওয়ার্কফ্লো",
-        subtitleBn = "গ্যালারি বা ফাইল বাছাই → AI ক্যাপশন ও হ্যাশট্যাগ → অ্যাপে শেয়ার"
+        titleEn = "Media → Caption → Share",
+        titleAr = "وسائط ← وصف ← مشاركة",
+        subtitleBn = "গ্যালারি বা ফাইল বাছাই → AI ক্যাপশন ও হ্যাশট্যাগ → অ্যাপে শেয়ার",
+        subtitleEn = "Pick photo/video → AI caption & hashtags → Share safely",
+        subtitleAr = "اختر صورة/فيديو ← وصف ووسوم بالذكاء الاصطناعي ← مشاركة آمنة",
+        defaultTarget = "Share Sheet"
     ),
     ARABIC_TO_WHATSAPP(
-        titleBn = "আরবি বার্তা অনুবাদ → হোয়াটসঅ্যাপ",
-        subtitleBn = "আরবি লেখা বাছাই → বাংলা ব্যাখ্যা ও উত্তর → হোয়াটসঅ্যাপে প্রস্তুত"
+        titleBn = "আরবি বার্তা অনুবাদ → WhatsApp",
+        titleEn = "Arabic Translate → WhatsApp",
+        titleAr = "ترجمة عربية ← واتساب",
+        subtitleBn = "আরবি লেখা বাছাই → ব্যাখ্যা ও উত্তর → WhatsApp-এ প্রস্তুত",
+        subtitleEn = "Paste Arabic → Simple explanation & reply → Prepare in WhatsApp",
+        subtitleAr = "ألصق النص العربي ← شرح ورد مهذب ← تجهيز في واتساب",
+        defaultTarget = "WhatsApp"
     ),
     DAILY_ROUTINE_REPORT(
         titleBn = "দৈনিক কাজের সারসংক্ষেপ শেয়ার",
-        subtitleBn = "আজকের কাজের তালিকা → সুন্দর রিপোর্ট → শেয়ার শিট"
-    )
+        titleEn = "Daily Summary → Share",
+        titleAr = "ملخص يومي ← مشاركة",
+        subtitleBn = "আজকের কাজের তালিকা → সুন্দর রিপোর্ট → শেয়ার শিট",
+        subtitleEn = "Today's tasks → Clean report → Share Sheet",
+        subtitleAr = "مهام اليوم ← تقرير مرتب ← مشاركة",
+        defaultTarget = "Share Sheet"
+    );
+
+    fun title(language: AppLanguage): String = when (language) {
+        AppLanguage.BENGALI -> titleBn
+        AppLanguage.ENGLISH -> titleEn
+        AppLanguage.ARABIC -> titleAr
+    }
+
+    fun subtitle(language: AppLanguage): String = when (language) {
+        AppLanguage.BENGALI -> subtitleBn
+        AppLanguage.ENGLISH -> subtitleEn
+        AppLanguage.ARABIC -> subtitleAr
+    }
 }
 
 class AutomationViewModel(private val container: AppContainer) : ViewModel() {
@@ -47,7 +104,7 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     val shortcuts: StateFlow<List<CustomShortcutEntity>> = container.shortcutRepository.shortcuts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _activeWorkflow = MutableStateFlow(WorkflowPreset.MEDIA_CAPTION_SHARE)
+    private val _activeWorkflow = MutableStateFlow(WorkflowPreset.FACEBOOK_POST_FLOW)
     val activeWorkflow: StateFlow<WorkflowPreset> = _activeWorkflow.asStateFlow()
 
     private val _pickedMediaUri = MutableStateFlow<Uri?>(null)
@@ -68,8 +125,11 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     private val _isGeneratingWorkflow = MutableStateFlow(false)
     val isGeneratingWorkflow: StateFlow<Boolean> = _isGeneratingWorkflow.asStateFlow()
 
-    private val _selectedTargetApp = MutableStateFlow("Share Sheet")
+    private val _selectedTargetApp = MutableStateFlow("Facebook")
     val selectedTargetApp: StateFlow<String> = _selectedTargetApp.asStateFlow()
+
+    private val _workflowSteps = MutableStateFlow<List<WorkflowStepState>>(emptyList())
+    val workflowSteps: StateFlow<List<WorkflowStepState>> = _workflowSteps.asStateFlow()
 
     private val _workflowStatus = MutableStateFlow<String?>(null)
     val workflowStatus: StateFlow<String?> = _workflowStatus.asStateFlow()
@@ -77,7 +137,6 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     private val _workflowError = MutableStateFlow<String?>(null)
     val workflowError: StateFlow<String?> = _workflowError.asStateFlow()
 
-    // Shortcuts Execution State
     private val _shortcutFeedback = MutableStateFlow<String?>(null)
     val shortcutFeedback: StateFlow<String?> = _shortcutFeedback.asStateFlow()
 
@@ -90,10 +149,20 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     private val _pendingRoute = MutableStateFlow<String?>(null)
     val pendingRoute: StateFlow<String?> = _pendingRoute.asStateFlow()
 
+    private var activeWorkflowJob: Job? = null
+
+    private fun loc(lang: AppLanguage, bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
     fun selectWorkflow(preset: WorkflowPreset) {
         _activeWorkflow.value = preset
+        _selectedTargetApp.value = preset.defaultTarget
         _workflowError.value = null
         _workflowStatus.value = null
+        _workflowSteps.value = emptyList()
     }
 
     fun updateWorkflowTopic(topic: String) {
@@ -115,7 +184,7 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         _pickedMediaMime.value = mime
 
-        var displayName = "নির্বাচিত ফাইল"
+        var displayName = "Selected Media"
         var sizeLabel = ""
         runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
@@ -135,7 +204,15 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
                 }
         }
         _pickedMediaLabel.value = "$displayName$sizeLabel • $mime"
-        _workflowStatus.value = "ফাইল সংযুক্ত হয়েছে: $displayName"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _workflowStatus.value = loc(
+                lang,
+                "ফাইল সংযুক্ত হয়েছে: $displayName",
+                "Media attached: $displayName",
+                "تم إرفاق الملف: $displayName"
+            )
+        }
     }
 
     fun clearPickedMedia() {
@@ -144,9 +221,30 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
         _pickedMediaMime.value = "text/plain"
     }
 
-    fun runWorkflowStepGenerate() {
+    fun cancelWorkflow() {
+        activeWorkflowJob?.cancel()
+        activeWorkflowJob = null
+        _isGeneratingWorkflow.value = false
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _workflowSteps.value = _workflowSteps.value.map { step ->
+                if (step.status == WorkflowStepStatus.RUNNING || step.status == WorkflowStepStatus.WAITING_FOR_USER) {
+                    step.copy(status = WorkflowStepStatus.FAILED, detail = loc(lang, "বাতিল করা হয়েছে", "Cancelled", "تم الإلغاء"))
+                } else {
+                    step
+                }
+            }
+            _workflowStatus.value = loc(lang, "ওয়ার্কফ্লো বাতিল করা হয়েছে।", "Workflow cancelled.", "تم إلغاء سير العمل.")
+        }
+    }
+
+    fun runWorkflowStepGenerate() {
+        activeWorkflowJob?.cancel()
+        activeWorkflowJob = viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()
+            val uiLang = prefs.language
+            val aiLang = prefs.aiResponseLanguage
+
             _isGeneratingWorkflow.value = true
             _workflowError.value = null
             _generatedDraft.value = ""
@@ -154,8 +252,50 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
             val preset = _activeWorkflow.value
             val userTopic = _workflowTopic.value.trim()
             val mediaInfo = _pickedMediaLabel.value
+            val targetId = AppTargetId.fromLabel(_selectedTargetApp.value)
+
+            _workflowSteps.value = listOf(
+                WorkflowStepState(
+                    1,
+                    loc(uiLang, "মিডিয়া ও বিষয় যাচাই", "Validate Media & Input", "التحقق من الوسائط والمدخلات"),
+                    mediaInfo.ifBlank { userTopic.ifBlank { preset.title(uiLang) } },
+                    WorkflowStepStatus.COMPLETED
+                ),
+                WorkflowStepState(
+                    2,
+                    loc(uiLang, "AI ক্যাপশন ও হ্যাশট্যাগ তৈরি", "Generate AI Caption & Hashtags", "إنشاء الوصف والوسوم بالذكاء الاصطناعي"),
+                    loc(uiLang, "AI লিখছে...", "Generating...", "جارٍ الإنشاء..."),
+                    WorkflowStepStatus.RUNNING
+                ),
+                WorkflowStepState(
+                    3,
+                    loc(uiLang, "খসড়া পর্যালোচনা ও ${targetId.displayName} প্রস্তুতি", "Review & Prepare ${targetId.displayName}", "مراجعة وتجهيز ${targetId.displayName}"),
+                    "",
+                    WorkflowStepStatus.PENDING
+                )
+            )
 
             val (contentType, promptText) = when (preset) {
+                WorkflowPreset.FACEBOOK_POST_FLOW -> {
+                    val contextDesc = buildString {
+                        if (mediaInfo.isNotBlank()) appendLine("Attached media: $mediaInfo")
+                        appendLine(
+                            if (userTopic.isNotBlank()) "Topic: $userTopic"
+                            else "Write a warm, engaging Facebook post with clean spacing and 5-7 relevant hashtags."
+                        )
+                    }
+                    ContentTypeOption.FACEBOOK_POST to contextDesc
+                }
+                WorkflowPreset.INSTAGRAM_REEL_FLOW -> {
+                    val contextDesc = buildString {
+                        if (mediaInfo.isNotBlank()) appendLine("Attached Reel video/media: $mediaInfo")
+                        appendLine(
+                            if (userTopic.isNotBlank()) "Reel topic: $userTopic"
+                            else "Write a punchy 1-line Instagram Reel hook, short engaging caption, and 8 trending hashtags."
+                        )
+                    }
+                    ContentTypeOption.REEL_CAPTION to contextDesc
+                }
                 WorkflowPreset.MEDIA_CAPTION_SHARE -> {
                     val contextDesc = buildString {
                         if (mediaInfo.isNotBlank()) appendLine("Selected media file: $mediaInfo")
@@ -169,18 +309,18 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
                 WorkflowPreset.ARABIC_TO_WHATSAPP -> {
                     val source = userTopic.ifBlank { "السلام عليكم، سأصل إلى العمل بعد قليل إن شاء الله" }
                     ContentTypeOption.ARABIC_EXPLANATION to
-                        "Explain this Arabic message in simple Bengali and then write a short polite reply ready for WhatsApp:\n$source"
+                        "Explain this Arabic message clearly in ${aiLang.englishName} and write a short polite reply ready for WhatsApp:\n$source"
                 }
                 WorkflowPreset.DAILY_ROUTINE_REPORT -> {
                     val tasks = container.plannerRepository.tasks.first()
                     val taskList = if (tasks.isEmpty()) {
-                        userTopic.ifBlank { "আজকের নিয়মিত কাজ ও নামাজ" }
+                        userTopic.ifBlank { "Daily tasks & prayer schedule" }
                     } else {
                         tasks.joinToString("\n") {
-                            "- ${it.title} (${it.scheduledTime}) [${if (it.isCompleted) "সম্পন্ন" else "বাকি"}]"
+                            "- ${it.title} (${it.scheduledTime}) [${if (it.isCompleted) "Done" else "Pending"}]"
                         }
                     }
-                    ContentTypeOption.SUMMARY to "Prepare a neat Bengali daily summary message from:\n$taskList"
+                    ContentTypeOption.SUMMARY to "Prepare a clean daily summary report in ${aiLang.englishName} from:\n$taskList"
                 }
             }
 
@@ -189,12 +329,12 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
                 container.ariyaBrain.streamContentGeneration(
                     contentType = contentType,
                     topicOrInput = promptText,
-                    targetLanguage = prefs.language,
+                    targetLanguage = aiLang,
                     tone = ContentToneOption.FRIENDLY,
                     length = ContentLengthOption.MEDIUM,
-                    styleNote = "Ready to review and share cleanly",
+                    styleNote = "Ready to review, copy, and share cleanly",
                     modelProfile = prefs.aiModelProfile,
-                    userName = prefs.userName
+                    userName = prefs.displayUserName(aiLang)
                 ).collect { event ->
                     when (event) {
                         is StreamChunkEvent.Delta -> _generatedDraft.value = event.accumulatedText
@@ -203,14 +343,31 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 if (finalOutput.isNotBlank()) {
                     _generatedDraft.value = finalOutput
-                    _workflowStatus.value = "খসড়া তৈরি হয়েছে! প্রয়োজনে সম্পাদনা করে শেয়ার নিশ্চিত করুন।"
+                    val plan = UniversalAppAutomationEngine.createPlan(
+                        context = container.appContext,
+                        target = targetId,
+                        captionText = finalOutput,
+                        mediaUri = _pickedMediaUri.value,
+                        mimeType = _pickedMediaMime.value,
+                        language = uiLang
+                    )
+                    _workflowSteps.value = plan.steps
+                    _workflowStatus.value = loc(
+                        uiLang,
+                        "খসড়া তৈরি হয়েছে! প্রয়োজনে সম্পাদনা করে ${targetId.displayName}-এ পাঠান।",
+                        "Draft ready! Edit if needed, then confirm handoff to ${targetId.displayName}.",
+                        "المسودة جاهزة! يمكنك تعديلها ثم الإرسال إلى ${targetId.displayName}."
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
+                val msg = container.ariyaBrain.formatUserFriendlyError(e, uiLang)
                 _workflowError.value = msg
-                container.securityLogRepository.log("ERROR", "ওয়ার্কফ্লো ত্রুটি", msg)
+                _workflowSteps.value = _workflowSteps.value.map {
+                    if (it.status == WorkflowStepStatus.RUNNING) it.copy(status = WorkflowStepStatus.FAILED, detail = msg) else it
+                }
+                container.securityLogRepository.log("ERROR", "Workflow Error", msg)
             } finally {
                 _isGeneratingWorkflow.value = false
             }
@@ -218,61 +375,48 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun executeConfirmedShare(context: Context) {
-        val text = _generatedDraft.value.trim()
-        val mediaUri = _pickedMediaUri.value
-        val target = _selectedTargetApp.value
-        if (text.isEmpty() && mediaUri == null) {
-            _workflowError.value = "শেয়ার করার আগে ক্যাপশন তৈরি করুন বা ফাইল বাছুন।"
-            return
-        }
-
-        val mimeType = if (mediaUri != null) _pickedMediaMime.value else "text/plain"
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            if (text.isNotEmpty()) {
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            if (mediaUri != null) {
-                putExtra(Intent.EXTRA_STREAM, mediaUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            when (target) {
-                "WhatsApp" -> setPackage("com.whatsapp")
-                "YouTube" -> setPackage("com.google.android.youtube")
-            }
-        }
-
-        val pm = context.packageManager
-        val finalIntent = if (target != "Share Sheet" && sendIntent.resolveActivity(pm) == null) {
-            // Package not installed -> fall back cleanly to system chooser
-            Intent(sendIntent).apply { setPackage(null) }
-        } else {
-            sendIntent
-        }
-
-        val launched = runCatching {
-            val chooser = if (target == "Share Sheet" || finalIntent.`package` == null) {
-                Intent.createChooser(finalIntent, "ARIYA Workflow Share").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            } else {
-                finalIntent.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            }
-            context.startActivity(chooser)
-            true
-        }.getOrDefault(false)
-
         viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            val uiLang = prefs.language
+            val text = _generatedDraft.value.trim()
+            val mediaUri = _pickedMediaUri.value
+            val targetId = AppTargetId.fromLabel(_selectedTargetApp.value)
+
+            if (text.isEmpty() && mediaUri == null) {
+                _workflowError.value = loc(
+                    uiLang,
+                    "শেয়ার করার আগে ক্যাপশন তৈরি করুন বা ফাইল বাছুন।",
+                    "Generate a caption or pick media before sharing.",
+                    "أنشئ نصًا أو اختر ملفًا قبل المشاركة."
+                )
+                return@launch
+            }
+
+            val (launched, message) = UniversalAppAutomationEngine.handoffWithClipboardCopy(
+                context = context,
+                target = targetId,
+                captionText = text,
+                mediaUri = mediaUri,
+                mimeType = _pickedMediaMime.value,
+                language = uiLang
+            )
+
+            _workflowSteps.value = _workflowSteps.value.mapIndexed { index, step ->
+                if (launched) {
+                    step.copy(status = WorkflowStepStatus.COMPLETED)
+                } else if (index == _workflowSteps.value.lastIndex) {
+                    step.copy(status = WorkflowStepStatus.FAILED, detail = message)
+                } else {
+                    step
+                }
+            }
+
             container.securityLogRepository.log(
                 category = "ACTION",
-                titleBn = "ওয়ার্কফ্লো শেয়ার",
-                detailBn = "ব্যবহারকারীর অনুমোদনে $target-এ খসড়া পাঠানো হয়েছে।"
+                titleBn = "Workflow Handoff",
+                detailBn = "Prepared draft handed off to ${targetId.displayName} with user confirmation."
             )
-        }
-        _workflowStatus.value = if (launched) {
-            "$target-এর জন্য শেয়ার শিট খোলা হয়েছে (স্বয়ংক্রিয়ভাবে পোস্ট করা হয়নি)।"
-        } else {
-            "লক্ষ্য অ্যাপটি খোলা যায়নি; সিস্টেম শেয়ার শিট ব্যবহার করুন।"
+            _workflowStatus.value = message
         }
     }
 
@@ -281,8 +425,14 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     fun addShortcut(title: String, commandText: String, moduleId: String, requiresConfirmation: Boolean) {
         if (title.isBlank() || commandText.isBlank()) return
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
             container.shortcutRepository.addShortcut(title, commandText, moduleId, requiresConfirmation)
-            _shortcutFeedback.value = "নতুন শর্টকাট '$title' সংরক্ষিত হয়েছে।"
+            _shortcutFeedback.value = loc(
+                lang,
+                "নতুন শর্টকাট '$title' সংরক্ষিত হয়েছে।",
+                "Saved shortcut '$title'.",
+                "تم حفظ الاختصار '$title'."
+            )
         }
     }
 
@@ -294,8 +444,9 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         if (title.isBlank() || commandText.isBlank()) return
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
             container.shortcutRepository.updateShortcut(shortcut, title, commandText, requiresConfirmation)
-            _shortcutFeedback.value = "শর্টকাট আপডেট হয়েছে।"
+            _shortcutFeedback.value = loc(lang, "শর্টকাট আপডেট হয়েছে।", "Shortcut updated.", "تم تحديث الاختصار.")
         }
     }
 
@@ -307,14 +458,23 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteShortcut(id: Long) {
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
             container.shortcutRepository.deleteShortcut(id)
-            _shortcutFeedback.value = "শর্টকাট মুছে ফেলা হয়েছে।"
+            _shortcutFeedback.value = loc(lang, "শর্টকাট মুছে ফেলা হয়েছে।", "Shortcut deleted.", "تم حذف الاختصار.")
         }
     }
 
     fun requestRunShortcut(shortcut: CustomShortcutEntity) {
         if (!shortcut.isEnabled) {
-            _shortcutFeedback.value = "এই শর্টকাটটি বর্তমানে বন্ধ আছে।"
+            viewModelScope.launch {
+                val lang = container.preferencesRepository.preferences.first().language
+                _shortcutFeedback.value = loc(
+                    lang,
+                    "এই শর্টকাটটি বর্তমানে বন্ধ আছে।",
+                    "This shortcut is currently disabled.",
+                    "هذا الاختصار معطل حاليًا."
+                )
+            }
             return
         }
         if (shortcut.requiresConfirmation) {
@@ -339,7 +499,7 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
             container.shortcutRepository.recordUsage(shortcut.id)
             container.securityLogRepository.log(
                 category = "ACTION",
-                titleBn = "শর্টকাট চালানো হয়েছে",
+                titleBn = "Shortcut Executed",
                 detailBn = "${shortcut.title} → ${shortcut.commandText}"
             )
             when (shortcut.moduleId) {
@@ -379,7 +539,12 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
                     _pendingRoute.value = AriyaRoutes.SCREEN_INTELLIGENCE
                 }
                 is CommandExecutionOutcome.ChatRequired -> {
-                    _shortcutFeedback.value = "শর্টকাট কমান্ড প্রস্তুত: ${shortcut.commandText}"
+                    _shortcutFeedback.value = loc(
+                        prefs.language,
+                        "শর্টকাট কমান্ড প্রস্তুত: ${shortcut.commandText}",
+                        "Shortcut command ready: ${shortcut.commandText}",
+                        "أمر الاختصار جاهز: ${shortcut.commandText}"
+                    )
                 }
             }
         }
@@ -388,8 +553,11 @@ class AutomationViewModel(private val container: AppContainer) : ViewModel() {
     fun confirmPendingAction(useDirectCall: Boolean = true) {
         val pending = _pendingActionConfirm.value ?: return
         _pendingActionConfirm.value = null
-        val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall)
-        _shortcutFeedback.value = msg
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall, lang)
+            _shortcutFeedback.value = msg
+        }
     }
 
     fun dismissPendingAction() {

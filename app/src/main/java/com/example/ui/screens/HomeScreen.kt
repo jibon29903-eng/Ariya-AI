@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
@@ -63,6 +64,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,6 +91,7 @@ import com.example.domain.LocalizedStrings
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.service.AriyaFloatingBubbleService
+import com.example.service.AriyaWakeWordService
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.FuturisticCard
@@ -111,12 +114,26 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val strings = LocalizedStrings.forLanguage(preferences.language)
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
     val extended = AriyaTheme.colors
     var quickPrompt by remember { mutableStateOf("") }
     var showOverlayConsent by remember { mutableStateOf(false) }
 
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
+    val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
+    val modelBadge = if (preferences.aiModelProfile.id == "fast") {
+        loc("ফাস্ট", "Fast", "سريع")
+    } else {
+        loc("ব্যালেন্সড", "Balanced", "متوازن")
+    }
 
     AriyaScreenBackground(modifier = modifier) {
         LazyColumn(
@@ -126,7 +143,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top bar identity badge + Profile/Settings shortcut
+            // V4.0 Top Bar: Brand + Selected Persona + AI Mode + Profile & Settings
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -137,12 +154,13 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(50))
-                            .background(extended.glassTop.copy(alpha = 0.72f))
+                            .background(extended.glassTop.copy(alpha = 0.78f))
                             .border(
                                 1.dp,
                                 Brush.horizontalGradient(
-                                    listOf(extended.gold.copy(alpha = 0.45f), MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                                    listOf(extended.gold.copy(alpha = 0.50f), MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f))
                                 ),
                                 RoundedCornerShape(50)
                             )
@@ -152,10 +170,10 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(extended.goldLight)
+                                .background(if (isWakeRunning) EmeraldSuccess else extended.goldLight)
                         )
                         Text(
-                            text = "ARIYA AI V3.1 • ${preferences.voicePersona.bengaliName} • ${if (preferences.aiModelProfile.id == "fast") "Fast" else "Balanced"}",
+                            text = "${strings.appHeaderVersion} • ${preferences.voicePersona.displayName(lang)} • $modelBadge",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = extended.goldLight,
@@ -163,13 +181,14 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(
                             onClick = { onNavigate(AriyaRoutes.SETTINGS) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(extended.glassTop.copy(alpha = 0.65f))
+                                .background(extended.glassTop.copy(alpha = 0.68f))
                                 .border(1.dp, extended.glassBorder, CircleShape)
                                 .testTag("home_profile_settings_button")
                         ) {
@@ -180,7 +199,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(extended.glassTop.copy(alpha = 0.65f))
+                                .background(extended.glassTop.copy(alpha = 0.68f))
                                 .border(1.dp, extended.glassBorder, CircleShape)
                                 .testTag("home_settings_shortcut")
                         ) {
@@ -190,7 +209,7 @@ fun HomeScreen(
                 }
             }
 
-            // V3.1 Flagship Hero Orb + Greeting + Waveform + Voice & Bubble Actions + Quick Ask
+            // V4.0 Flagship Hero Orb + Localized Greeting + Wake Status + Waveform + Voice & Bubble + Quick Ask
             item {
                 FuturisticCard(
                     accentBorder = true,
@@ -203,11 +222,12 @@ fun HomeScreen(
                     ) {
                         AriyaOrbAvatar(
                             size = 132.dp,
-                            isActive = true
+                            isActive = true,
+                            statusLabel = if (isWakeRunning) strings.wakeWordActiveBadge else null
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "আসসালামু আলাইকুম! আমি ARIYA AI! কীভাবে সাহায্য করতে পারি?",
+                            text = strings.homeGreetingFull,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
@@ -215,17 +235,41 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "স্বাগতম, ${preferences.userName} • ${preferences.controlMode.labelBn}",
+                            text = "${strings.welcomeBack}, ${preferences.displayUserName(lang)} • ${preferences.controlMode.label(lang)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
                             color = extended.goldLight
                         )
+
+                        if (isWakeRunning) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = EmeraldSuccess.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(Icons.Filled.Hearing, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = strings.wakeWordActiveBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldSuccess,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(14.dp))
                         VoiceWaveformVisualizer(
-                            isListening = false,
+                            isListening = isWakeRunning,
                             isSpeaking = false,
-                            rmsLevel = 0.28f
+                            rmsLevel = if (isWakeRunning) 0.45f else 0.28f
                         )
                         Spacer(modifier = Modifier.height(16.dp))
 
@@ -249,7 +293,7 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Filled.Mic, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("ভয়েসে বলুন", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.speakNow, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -280,7 +324,11 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isBubbleRunning) "বাবল বন্ধ" else "ফ্লোটিং বাবল",
+                                    text = if (isBubbleRunning) {
+                                        "${strings.floatingBubbleLabel} (${strings.activeSuffix})"
+                                    } else {
+                                        strings.floatingBubbleLabel
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -289,20 +337,20 @@ fun HomeScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Language Switcher Row
+                        // Central UI Language Switcher Row
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            AppLanguage.entries.forEach { lang ->
-                                val selected = lang == preferences.language
+                            AppLanguage.entries.forEach { langOption ->
+                                val selected = langOption == lang
                                 FilterChip(
                                     selected = selected,
-                                    onClick = { onLanguageChange(lang) },
+                                    onClick = { onLanguageChange(langOption) },
                                     shape = RoundedCornerShape(16.dp),
                                     label = {
                                         Text(
-                                            text = lang.nativeName,
+                                            text = langOption.nativeName,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                         )
@@ -317,7 +365,7 @@ fun HomeScreen(
                                         selectedBorderColor = extended.goldLight.copy(alpha = 0.7f),
                                         borderColor = extended.glassBorder
                                     ),
-                                    modifier = Modifier.testTag("home_lang_${lang.code}")
+                                    modifier = Modifier.testTag("home_lang_${langOption.code}")
                                 )
                             }
                         }
@@ -387,7 +435,7 @@ fun HomeScreen(
                 }
             }
 
-            // V3.1 Quick Launch Grid (larger rounded tiles with soft shadow & generous spacing)
+            // V4.0 Quick Launch Grid (8 Required Localized Tiles)
             item {
                 Text(
                     text = strings.quickActions,
@@ -399,8 +447,8 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "চ্যাট AI" else "Chat AI",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "বাংলা, ইংরেজি ও আরবি চ্যাট" else "Multi-language Gemini chat",
+                            title = strings.tileChatAi,
+                            subtitle = AriyaModuleId.CHAT_AI.description(lang),
                             icon = Icons.Filled.ChatBubble,
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -409,8 +457,42 @@ fun HomeScreen(
                             onClick = { onNavigate(AriyaRoutes.CHAT) }
                         )
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "কনটেন্ট স্টুডিও" else "Content Studio",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "ক্যাপশন, হ্যাশট্যাগ ও মেসেজ" else "Captions, hashtags & polish",
+                            title = strings.tileVoiceAi,
+                            subtitle = AriyaModuleId.VOICE_AI.description(lang),
+                            icon = Icons.Filled.GraphicEq,
+                            accent = extended.goldLight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_voice"),
+                            onClick = { onNavigate(AriyaRoutes.VOICE) }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        QuickActionTile(
+                            title = strings.tileScreenControl,
+                            subtitle = AriyaModuleId.SCREEN_INTELLIGENCE.description(lang),
+                            icon = Icons.Filled.Visibility,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_screen_intel"),
+                            onClick = { onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE) }
+                        )
+                        QuickActionTile(
+                            title = strings.tileAutomation,
+                            subtitle = AriyaModuleId.MULTI_APP_WORKFLOW.description(lang),
+                            icon = Icons.Filled.AccountTree,
+                            accent = extended.goldLight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tile_workflows"),
+                            onClick = { onNavigate(AriyaRoutes.MULTI_APP_WORKFLOW) }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        QuickActionTile(
+                            title = strings.tileContentStudio,
+                            subtitle = AriyaModuleId.CONTENT_GENERATOR.description(lang),
                             icon = Icons.Filled.AutoAwesome,
                             accent = extended.goldLight,
                             modifier = Modifier
@@ -418,43 +500,21 @@ fun HomeScreen(
                                 .testTag("home_tile_content_studio"),
                             onClick = { onNavigate(AriyaRoutes.CONTENT_GENERATOR) }
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "মাল্টি-অ্যাপ ফ্লো" else "Workflows",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "ভিডিও → ক্যাপশন → শেয়ার" else "Guided cross-app steps",
-                            icon = Icons.Filled.AccountTree,
+                            title = strings.tileMemory,
+                            subtitle = AriyaModuleId.MEMORY.description(lang),
+                            icon = Icons.Filled.Memory,
                             accent = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("home_tile_workflows"),
-                            onClick = { onNavigate(AriyaRoutes.MULTI_APP_WORKFLOW) }
-                        )
-                        QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "কাস্টম শর্টকাট" else "Shortcuts",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "নিজস্ব ম্যাক্রো ও এক-ট্যাপ" else "Custom macros & triggers",
-                            icon = Icons.Filled.Bolt,
-                            accent = extended.goldLight,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_tile_shortcuts"),
-                            onClick = { onNavigate(AriyaRoutes.CUSTOM_SHORTCUTS) }
+                                .testTag("home_tile_memory"),
+                            onClick = { onNavigate(AriyaRoutes.MEMORY) }
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "আরবি ↔ বাংলা" else "Translator",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "সৌদি কর্মক্ষেত্র অনুবাদ" else "Arabic ↔ Bengali",
-                            icon = Icons.Filled.Translate,
-                            accent = extended.goldLight,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_tile_translator"),
-                            onClick = { onNavigate(AriyaRoutes.TRANSLATOR) }
-                        )
-                        QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "ক্যামেরা AI" else "Camera AI",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "ছবির বাংলা ব্যাখ্যা" else "Vision explanation",
+                            title = strings.tileCameraAi,
+                            subtitle = AriyaModuleId.CAMERA_AI.description(lang),
                             icon = Icons.Filled.CameraAlt,
                             accent = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier
@@ -462,27 +522,15 @@ fun HomeScreen(
                                 .testTag("home_tile_camera"),
                             onClick = { onNavigate(AriyaRoutes.CAMERA_AI) }
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "মোবাইল কন্ট্রোল" else "Mobile Control",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "অ্যাপ, কল ও হোয়াটসঅ্যাপ" else "Apps, Calls & WhatsApp",
-                            icon = Icons.Filled.PhoneAndroid,
+                            title = strings.tileSettings,
+                            subtitle = loc("ভাষা, ভয়েস ও প্রাইভেসি", "Language, Voice & Privacy", "اللغة والصوت والخصوصية"),
+                            icon = Icons.Filled.Settings,
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("home_tile_mobile_control"),
-                            onClick = { onNavigate(AriyaRoutes.MOBILE_CONTROL) }
-                        )
-                        QuickActionTile(
-                            title = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন কন্ট্রোল" else "Screen Control",
-                            subtitle = if (preferences.language == AppLanguage.BENGALI) "স্ক্রিন বিশ্লেষণ ও অটোমেশন" else "Screen View & Accessibility",
-                            icon = Icons.Filled.Visibility,
-                            accent = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_tile_screen_intel"),
-                            onClick = { onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE) }
+                                .testTag("home_tile_settings"),
+                            onClick = { onNavigate(AriyaRoutes.SETTINGS) }
                         )
                     }
                 }
@@ -496,7 +544,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Filled.History, contentDescription = null, tint = extended.goldLight)
-                        Text("সাম্প্রতিক কথোপকথন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(strings.recentConversations, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -510,7 +558,7 @@ fun HomeScreen(
                                     .testTag("home_recent_session_${session.id}")
                             ) {
                                 Text(
-                                    text = session.title.ifBlank { "ARIYA কথোপকথন" },
+                                    text = session.title.ifBlank { loc("ARIYA কথোপকথন", "ARIYA Chat", "محادثة أريا") },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -518,7 +566,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = AriyaModuleId.fromId(session.moduleId).titleBn,
+                                    text = AriyaModuleId.fromId(session.moduleId).title(lang),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = extended.goldLight
                                 )
@@ -548,7 +596,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = extended.goldLight)
                             Text(
-                                text = summary.prayerSummary.city.nameBn,
+                                text = summary.prayerSummary.city.localizedName(lang),
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -556,14 +604,14 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "${summary.prayerSummary.nextPrayerNameBn} • ${summary.prayerSummary.nextPrayerTime}",
+                            text = "${summary.prayerSummary.nextPrayerName(lang)} • ${summary.prayerSummary.nextPrayerTime}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = extended.goldLight
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "বাকি কাজ: ${summary.pendingTasksCount}টি",
+                            text = "${strings.pendingTasksLabel}: ${summary.pendingTasksCount}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -583,7 +631,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Filled.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Text(
-                                text = "মেমোরি ও সুরক্ষা",
+                                text = strings.memoryAndSecurity,
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -591,16 +639,18 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "${summary.memoryCount} টি সংরক্ষিত",
+                            text = "${summary.memoryCount} ${strings.memorySavedItems}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (preferences.appLockEnabled) "অ্যাপ লক + গার্ড চালু"
-                            else if (preferences.sensitiveDataGuardEnabled) "পাসওয়ার্ড গার্ড চালু"
-                            else "গার্ড বন্ধ",
+                            text = when {
+                                preferences.appLockEnabled -> strings.appLockActive
+                                preferences.sensitiveDataGuardEnabled -> loc("পাসওয়ার্ড গার্ড চালু", "Password Guard On", "حماية كلمة المرور مفعلة")
+                                else -> strings.appLockInactive
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -621,7 +671,7 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "সব দেখুন →",
+                        text = strings.seeAllArrow,
                         style = MaterialTheme.typography.labelLarge,
                         color = extended.goldLight,
                         modifier = Modifier
@@ -639,6 +689,7 @@ fun HomeScreen(
                     AriyaModuleId.MOBILE_CONTROL,
                     AriyaModuleId.SCREEN_INTELLIGENCE,
                     AriyaModuleId.PERMISSION_DASHBOARD,
+                    AriyaModuleId.TRANSLATION_AI,
                     AriyaModuleId.TRADING_GUARD,
                     AriyaModuleId.LEARNING_TUTOR,
                     AriyaModuleId.JOB_ASSISTANT,
@@ -653,7 +704,7 @@ fun HomeScreen(
                         val enabled = summary.enabledModules[moduleId.id] ?: true
                         ModuleChipCard(
                             moduleId = moduleId,
-                            language = preferences.language,
+                            language = lang,
                             isEnabled = enabled,
                             onClick = { onOpenModule(moduleId) }
                         )
@@ -666,9 +717,15 @@ fun HomeScreen(
     if (showOverlayConsent) {
         AlertDialog(
             onDismissRequest = { showOverlayConsent = false },
-            title = { Text("ফ্লোটিং বাবল অনুমতি") },
+            title = { Text(strings.floatingBubbleLabel) },
             text = {
-                Text("অন্যান্য অ্যাপের ওপর ছোট ARIYA ভাসমান শর্টকাট বাবল দেখানোর জন্য Android-এর 'Display over other apps' অনুমতি প্রয়োজন। আপনি যেকোনো সময় বন্ধ করতে পারবেন। সেটিংস খুলবেন?")
+                Text(
+                    loc(
+                        "অন্যান্য অ্যাপের ওপর ছোট ARIYA ভাসমান শর্টকাট বাবল দেখানোর জন্য Android-এর 'Display over other apps' অনুমতি প্রয়োজন। আপনি যেকোনো সময় বন্ধ করতে পারবেন। সেটিংস খুলবেন?",
+                        "Showing the floating ARIYA shortcut bubble over other apps requires Android's 'Display over other apps' permission. You can turn it off anytime. Open Settings?",
+                        "لعرض فقاعة ARIYA العائمة فوق التطبيقات، يلزم منح إذن العرض فوق التطبيقات الأخرى من إعدادات أندرويد. هل تريد فتح الإعدادات؟"
+                    )
+                )
             },
             confirmButton = {
                 Button(onClick = {
@@ -679,11 +736,11 @@ fun HomeScreen(
                     ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                     runCatching { context.startActivity(intent) }
                 }) {
-                    Text("সেটিংস খুলুন")
+                    Text(strings.open)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showOverlayConsent = false }) { Text("বাতিল") }
+                TextButton(onClick = { showOverlayConsent = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -754,6 +811,16 @@ private fun ModuleChipCard(
     onClick: () -> Unit
 ) {
     val gold = AriyaTheme.colors.goldLight
+    val activeLabel = when (language) {
+        AppLanguage.BENGALI -> "সক্রিয়"
+        AppLanguage.ENGLISH -> "Active"
+        AppLanguage.ARABIC -> "نشط"
+    }
+    val offLabel = when (language) {
+        AppLanguage.BENGALI -> "বন্ধ"
+        AppLanguage.ENGLISH -> "Off"
+        AppLanguage.ARABIC -> "متوقف"
+    }
     FuturisticCard(
         onClick = onClick,
         cornerRadius = 24.dp,
@@ -776,20 +843,20 @@ private fun ModuleChipCard(
             ) {
                 Icon(
                     imageVector = moduleIcon(moduleId),
-                    contentDescription = moduleId.titleEn,
+                    contentDescription = moduleId.title(language),
                     tint = if (isEnabled) gold else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
             Text(
-                text = if (isEnabled) "Active" else "Off",
+                text = if (isEnabled) activeLabel else offLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (isEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = if (language == AppLanguage.BENGALI) moduleId.titleBn else moduleId.titleEn,
+            text = moduleId.title(language),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -797,7 +864,7 @@ private fun ModuleChipCard(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = if (language == AppLanguage.BENGALI) moduleId.descriptionBn else moduleId.descriptionEn,
+            text = moduleId.description(language),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,

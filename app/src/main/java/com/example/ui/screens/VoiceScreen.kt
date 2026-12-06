@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -75,10 +77,12 @@ import com.example.domain.PendingActionConfirmation
 import com.example.domain.SuggestedActionType
 import com.example.model.AppLanguage
 import com.example.model.VoicePersona
+import com.example.service.AriyaWakeWordService
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
+import com.example.ui.components.StatusBadge
 import com.example.ui.components.VoiceWaveformVisualizer
 import com.example.ui.navigation.AriyaRoutes
 import com.example.ui.theme.AriyaTheme
@@ -97,7 +101,8 @@ fun VoiceScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val strings = LocalizedStrings.forLanguage(preferences.language)
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
     val extended = AriyaTheme.colors
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -111,6 +116,9 @@ fun VoiceScreen(
     val rmsLevel by viewModel.speechManager.rmsLevel.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.speechManager.partialTranscript.collectAsStateWithLifecycle()
     val speechError by viewModel.speechManager.speechError.collectAsStateWithLifecycle()
+
+    val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+    val wakeCount by AriyaWakeWordService.wakeCount.collectAsStateWithLifecycle()
 
     var showMicRationale by remember { mutableStateOf(false) }
     var textFallback by remember { mutableStateOf("") }
@@ -144,11 +152,23 @@ fun VoiceScreen(
         viewModel.confirmPendingAction(useDirectCall = granted)
     }
 
+    val wakeMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micGranted) {
+            viewModel.setWakeWordEnabled(true)
+        } else {
+            showMicRationale = true
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.speechManager.startListening(preferences.language) { spokenText ->
+            viewModel.speechManager.startListening(preferences.aiResponseLanguage) { spokenText ->
                 viewModel.submitVoiceQuery(spokenText)
             }
         } else {
@@ -166,11 +186,31 @@ fun VoiceScreen(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (hasPerm) {
-            viewModel.speechManager.startListening(preferences.language) { spokenText ->
+            viewModel.speechManager.startListening(preferences.aiResponseLanguage) { spokenText ->
                 viewModel.submitVoiceQuery(spokenText)
             }
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun handleWakeWordToggle(enable: Boolean) {
+        if (!enable) {
+            viewModel.setWakeWordEnabled(false)
+            return
+        }
+        val perms = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
+            viewModel.setWakeWordEnabled(true)
+        } else {
+            wakeMicPermissionLauncher.launch(perms)
         }
     }
 
@@ -182,13 +222,13 @@ fun VoiceScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.restartListeningSignal.collect { lang ->
+        viewModel.restartListeningSignal.collect { listenLang ->
             val hasPerm = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
             if (hasPerm && !viewModel.speechManager.isListening.value && !viewModel.speechManager.isSpeaking.value) {
-                viewModel.speechManager.startListening(lang) { spokenText ->
+                viewModel.speechManager.startListening(listenLang) { spokenText ->
                     viewModel.submitVoiceQuery(spokenText)
                 }
             }
@@ -201,15 +241,15 @@ fun VoiceScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AriyaTopBar(
-                title = "Voice AI V3.1 • ${preferences.voicePersona.bengaliName}",
-                subtitle = "${preferences.voicePersona.subtitleBn} • ${preferences.controlMode.labelBn}",
+                title = "${strings.tileVoiceAi} V4.0 • ${preferences.voicePersona.displayName(lang)}",
+                subtitle = "${preferences.voicePersona.subtitle(lang)} • ${preferences.controlMode.label(lang)}",
                 actions = {
                     if (history.isNotEmpty()) {
                         IconButton(
                             onClick = { viewModel.clearVoiceConversation() },
                             modifier = Modifier.testTag("voice_clear_button")
                         ) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Clear Voice History")
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = strings.clearChat)
                         }
                     }
                 }
@@ -242,14 +282,14 @@ fun VoiceScreen(
                                 modifier = Modifier.testTag("voice_persona_${persona.id}")
                             ) {
                                 Text(
-                                    text = "${persona.bengaliName} (${persona.englishName})",
+                                    text = "${persona.displayName(lang)} (${persona.englishName})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (selected) extended.goldLight else MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = persona.subtitleBn,
+                                    text = persona.subtitle(lang),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -258,12 +298,12 @@ fun VoiceScreen(
                     }
                 }
 
-                // Bigger Glowing Orb + Pulsing Ring + Waveform + Mic & Interrupt controls
+                // Glowing Orb + Waveform + Independent Manual Mic & Interrupt
                 item {
                     val isThinkingOrStreaming = uiState is VoiceUiState.Thinking || uiState is VoiceUiState.Streaming
                     val orbActive = isListening || isSpeaking || isThinkingOrStreaming
                     FuturisticCard(
-                        accentBorder = orbActive || true,
+                        accentBorder = true,
                         cornerRadius = 28.dp,
                         contentPadding = 22.dp
                     ) {
@@ -272,11 +312,11 @@ fun VoiceScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val orbStatus = when {
-                                isListening -> "শুনছি..."
-                                uiState is VoiceUiState.Thinking -> "কমান্ড ও উত্তর তৈরি হচ্ছে..."
-                                uiState is VoiceUiState.Streaming -> "লাইভ উত্তর..."
-                                isSpeaking -> "${preferences.voicePersona.bengaliName} কথা বলছে..."
-                                else -> "প্রস্তুত (${preferences.language.nativeName})"
+                                isListening -> strings.listeningNow
+                                uiState is VoiceUiState.Thinking -> strings.thinkingNow
+                                uiState is VoiceUiState.Streaming -> strings.speakingNow
+                                isSpeaking -> "${preferences.voicePersona.displayName(lang)} — ${strings.speakingNow}"
+                                else -> "${preferences.aiResponseLanguage.nativeName} • ${strings.chatBrainReady}"
                             }
                             AriyaOrbAvatar(
                                 size = 164.dp,
@@ -340,7 +380,7 @@ fun VoiceScreen(
                                     ) {
                                         Icon(Icons.Filled.Stop, contentDescription = strings.stopSpeaking)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("থামান")
+                                        Text(strings.stopSpeaking)
                                     }
                                 }
                             }
@@ -352,8 +392,24 @@ fun VoiceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("ভয়েস কমান্ড রাউটার (মোবাইল কন্ট্রোল)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("যেমন: 'হোয়াটসঅ্যাপ খোলো', 'আব্বুকে কল দাও'", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = when (lang) {
+                                            AppLanguage.BENGALI -> "ভয়েস কমান্ড রাউটার (মোবাইল কন্ট্রোল)"
+                                            AppLanguage.ENGLISH -> "Voice Command Router (Mobile Control)"
+                                            AppLanguage.ARABIC -> "موجه الأوامر الصوتية (التحكم بالجوال)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = when (lang) {
+                                            AppLanguage.BENGALI -> "যেমন: 'হোয়াটসঅ্যাপ খোলো', 'আব্বুকে কল দাও'"
+                                            AppLanguage.ENGLISH -> "e.g. 'Open WhatsApp', 'Call Mom', 'Scroll down'"
+                                            AppLanguage.ARABIC -> "مثال: 'افتح واتساب'، 'افتح إعدادات واي فاي'"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 Switch(
                                     checked = commandMode,
@@ -368,8 +424,23 @@ fun VoiceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("উত্তর মুখে শোনান (বাক্য-ভিত্তিক TTS)", style = MaterialTheme.typography.bodySmall)
-                                    Text("প্রথম বাক্য তৈরি হলেই কথা বলা শুরু করে", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = when (lang) {
+                                            AppLanguage.BENGALI -> "উত্তর মুখে শোনান (বাক্য-ভিত্তিক TTS)"
+                                            AppLanguage.ENGLISH -> "Speak Replies Aloud (Streaming TTS)"
+                                            AppLanguage.ARABIC -> "نطق الردود صوتيًا (بث مباشر)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = when (lang) {
+                                            AppLanguage.BENGALI -> "প্রথম বাক্য তৈরি হলেই কথা বলা শুরু করে"
+                                            AppLanguage.ENGLISH -> "Starts speaking as soon as the first sentence arrives"
+                                            AppLanguage.ARABIC -> "يبدأ التحدث فور اكتمال الجملة الأولى"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 Switch(
                                     checked = autoSpeak,
@@ -384,8 +455,16 @@ fun VoiceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("ধারাবাহিক কথোপকথন (Continuous Mode)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("উত্তর বলা শেষে স্বয়ংক্রিয়ভাবে আবার শুনবে (শুধু এই স্ক্রিনে)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(strings.voiceContinuousMode, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = when (lang) {
+                                            AppLanguage.BENGALI -> "উত্তর বলা শেষে স্বয়ংক্রিয়ভাবে আবার শুনবে (শুধু এই স্ক্রিনে)"
+                                            AppLanguage.ENGLISH -> "Automatically listens again after finishing each reply"
+                                            AppLanguage.ARABIC -> "يستمع تلقائيًا من جديد بعد إنهاء كل إجابة"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 Switch(
                                     checked = preferences.continuousVoiceMode,
@@ -396,7 +475,7 @@ fun VoiceScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "কণ্ঠের গতি: ${String.format(Locale.US, "%.2fx", preferences.voiceSpeedMultiplier)} • পিচ: ${String.format(Locale.US, "%.2fx", preferences.voicePitchMultiplier)}",
+                                text = "${strings.voiceSpeechSpeed}: ${String.format(Locale.US, "%.2fx", preferences.voiceSpeedMultiplier)} • ${strings.voiceSpeechPitch}: ${String.format(Locale.US, "%.2fx", preferences.voicePitchMultiplier)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = extended.goldLight
                             )
@@ -421,33 +500,62 @@ fun VoiceScreen(
                                 modifier = Modifier.testTag("voice_pitch_slider")
                             )
 
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.aiResponseLangTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.align(Alignment.Start)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                AppLanguage.entries.forEach { lang ->
-                                    val selected = lang == preferences.language
+                                AppLanguage.entries.forEach { targetLang ->
+                                    val selected = targetLang == preferences.aiResponseLanguage
                                     FilterChip(
                                         selected = selected,
-                                        onClick = { onLanguageChange(lang) },
+                                        onClick = { viewModel.setAiResponseLanguage(targetLang) },
                                         shape = RoundedCornerShape(16.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = extended.gold.copy(alpha = 0.22f),
                                             selectedLabelColor = extended.goldLight
                                         ),
-                                        label = { Text(lang.nativeName) }
+                                        label = { Text(targetLang.nativeName) },
+                                        modifier = Modifier.testTag("voice_ai_lang_${targetLang.code}")
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = strings.voiceSampleCommandsTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.align(Alignment.Start)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val quickCommands = listOf(
-                                    "হোয়াটসঅ্যাপ খোলো",
-                                    "ওয়াইফাই সেটিংস খোলো",
-                                    "আব্বুকে কল দাও",
-                                    "স্ক্রিনে কী আছে বলো"
-                                )
+                                val quickCommands = when (lang) {
+                                    AppLanguage.BENGALI -> listOf(
+                                        "হোয়াটসঅ্যাপ খোলো",
+                                        "ওয়াইফাই সেটিংস খোলো",
+                                        "ফেসবুক পোস্ট বানাও",
+                                        "স্ক্রিনে কী আছে বলো"
+                                    )
+                                    AppLanguage.ENGLISH -> listOf(
+                                        "Open WhatsApp",
+                                        "Open WiFi settings",
+                                        "Create a Facebook post",
+                                        "Analyze screen"
+                                    )
+                                    AppLanguage.ARABIC -> listOf(
+                                        "افتح واتساب",
+                                        "افتح إعدادات واي فاي",
+                                        "اصنع منشور فيسبوك",
+                                        "اشرح الشاشة"
+                                    )
+                                }
                                 items(quickCommands) { cmd ->
                                     AssistChip(
                                         onClick = { viewModel.submitVoiceQuery(cmd) },
@@ -461,6 +569,67 @@ fun VoiceScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                // V4.0 Hello ARIYA Wake Word Engine Card
+                item {
+                    FuturisticCard(
+                        accentBorder = isWakeRunning,
+                        cornerRadius = 24.dp,
+                        contentPadding = 18.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Filled.Hearing,
+                                    contentDescription = null,
+                                    tint = if (isWakeRunning) MaterialTheme.colorScheme.secondary else extended.goldLight
+                                )
+                                Column {
+                                    Text(strings.wakeWordTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(strings.wakeWordSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Switch(
+                                checked = preferences.wakeWordEnabled && isWakeRunning,
+                                onCheckedChange = ::handleWakeWordToggle,
+                                modifier = Modifier.testTag("voice_wake_word_switch")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusBadge(
+                                text = if (isWakeRunning) "${strings.wakeWordActiveBadge} ($wakeCount)" else strings.wakeWordStandbyBadge,
+                                active = isWakeRunning
+                            )
+                            if (isWakeRunning) {
+                                OutlinedButton(
+                                    onClick = { handleWakeWordToggle(false) },
+                                    modifier = Modifier.testTag("voice_wake_word_stop_button")
+                                ) {
+                                    Text(strings.wakeWordStopBtn)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = strings.wakeWordLimitationNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -481,7 +650,7 @@ fun VoiceScreen(
                         item {
                             FuturisticCard(accentBorder = true, cornerRadius = 24.dp) {
                                 Text(
-                                    text = "${preferences.voicePersona.bengaliName} (লাইভ)...",
+                                    text = "${preferences.voicePersona.displayName(lang)}...",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = extended.goldLight
                                 )
@@ -499,14 +668,14 @@ fun VoiceScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${preferences.voicePersona.bengaliName} বলছে:",
+                                        text = "${preferences.voicePersona.displayName(lang)}:",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = extended.goldLight
                                     )
                                     IconButton(onClick = { viewModel.speakText(state.reply) }) {
                                         Icon(
                                             Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = "Replay voice",
+                                            contentDescription = strings.speakNow,
                                             tint = extended.goldLight
                                         )
                                     }
@@ -531,22 +700,34 @@ fun VoiceScreen(
                                     when (state.suggestedAction) {
                                         SuggestedActionType.SWITCH_TO_ADVANCED_MODE -> {
                                             Button(onClick = { viewModel.switchToAdvancedMode() }) {
-                                                Text("Advanced Mode চালু করুন")
+                                                Text(
+                                                    when (lang) {
+                                                        AppLanguage.BENGALI -> "Advanced Mode চালু করুন"
+                                                        AppLanguage.ENGLISH -> "Enable Advanced Mode"
+                                                        AppLanguage.ARABIC -> "تفعيل الوضع المتقدم"
+                                                    }
+                                                )
                                             }
                                         }
                                         SuggestedActionType.OPEN_SCREEN_INTELLIGENCE -> {
                                             Button(onClick = { onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE) }) {
-                                                Text("স্ক্রিন ইন্টেলিজেন্স খুলুন")
+                                                Text(strings.tileScreenControl)
                                             }
                                         }
                                         SuggestedActionType.OPEN_ACCESSIBILITY_SETTINGS -> {
-                                            Button(onClick = { viewModel.actionEngine.openSystemSettings("accessibility") }) {
-                                                Text("অ্যাক্সেসিবিলিটি সেটিংস")
+                                            Button(onClick = { viewModel.actionEngine.openSystemSettings("accessibility", lang) }) {
+                                                Text(
+                                                    when (lang) {
+                                                        AppLanguage.BENGALI -> "অ্যাক্সেসিবিলিটি সেটিংস"
+                                                        AppLanguage.ENGLISH -> "Accessibility Settings"
+                                                        AppLanguage.ARABIC -> "إعدادات إمكانية الوصول"
+                                                    }
+                                                )
                                             }
                                         }
                                         else -> {
                                             Button(onClick = { onNavigate(AriyaRoutes.PERMISSIONS_DASHBOARD) }) {
-                                                Text("পারমিশন ড্যাশবোর্ড")
+                                                Text(strings.voiceGoToPermissions)
                                             }
                                         }
                                     }
@@ -630,19 +811,18 @@ fun VoiceScreen(
         }
     }
 
-    // Sensitive Action Confirmation Dialog (Calls / WhatsApp / Accessibility)
     when (val confirm = pendingConfirmation) {
         is PendingActionConfirmation.CallConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingConfirmation() },
                 icon = { Icon(Icons.Filled.Call, contentDescription = null) },
-                title = { Text("কল নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(confirm.summaryBn)
                         if (confirm.candidate != null) {
                             Text(
-                                text = "নাম: ${confirm.candidate.name}\nনম্বর: ${confirm.candidate.phoneNumber}",
+                                text = "${confirm.candidate.name}\n${confirm.candidate.phoneNumber}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.secondary
                             )
@@ -650,7 +830,13 @@ fun VoiceScreen(
                         OutlinedButton(onClick = { contactPickerLauncher.launch(null) }) {
                             Icon(Icons.Filled.Contacts, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("কন্টাক্ট থেকে বাছুন")
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BENGALI -> "কন্টাক্ট থেকে বাছুন"
+                                    AppLanguage.ENGLISH -> "Pick Contact"
+                                    AppLanguage.ARABIC -> "اختر جهة اتصال"
+                                }
+                            )
                         }
                     }
                 },
@@ -665,16 +851,28 @@ fun VoiceScreen(
                             }
                         }
                     ) {
-                        Text("কল করুন")
+                        Text(
+                            when (lang) {
+                                AppLanguage.BENGALI -> "কল করুন"
+                                AppLanguage.ENGLISH -> "Call Now"
+                                AppLanguage.ARABIC -> "اتصل الآن"
+                            }
+                        )
                     }
                 },
                 dismissButton = {
                     Row {
                         TextButton(onClick = { viewModel.confirmPendingAction(useDirectCall = false) }) {
-                            Text("ডায়ালার খুলুন")
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BENGALI -> "ডায়ালার খুলুন"
+                                    AppLanguage.ENGLISH -> "Open Dialer"
+                                    AppLanguage.ARABIC -> "فتح لوحة الاتصال"
+                                }
+                            )
                         }
                         TextButton(onClick = { viewModel.dismissPendingConfirmation() }) {
-                            Text("বাতিল")
+                            Text(strings.cancel)
                         }
                     }
                 }
@@ -683,52 +881,58 @@ fun VoiceScreen(
         is PendingActionConfirmation.WhatsAppConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingConfirmation() },
-                title = { Text("হোয়াটসঅ্যাপ মেসেজ নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("প্রাপক: ${confirm.candidate?.name ?: confirm.targetQuery.ifBlank { "হোয়াটসঅ্যাপে বাছবেন" }}")
+                        Text("${confirm.candidate?.name ?: confirm.targetQuery}")
                         if (!confirm.candidate?.phoneNumber.isNullOrBlank()) {
-                            Text("নম্বর: ${confirm.candidate?.phoneNumber}", color = MaterialTheme.colorScheme.secondary)
+                            Text(confirm.candidate?.phoneNumber.orEmpty(), color = MaterialTheme.colorScheme.secondary)
                         }
-                        Text("বার্তা: \"${confirm.messageBody}\"")
+                        Text("\"${confirm.messageBody}\"")
                         OutlinedButton(onClick = { contactPickerLauncher.launch(null) }) {
-                            Text("কন্টাক্ট বাছুন")
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BENGALI -> "কন্টাক্ট বাছুন"
+                                    AppLanguage.ENGLISH -> "Pick Contact"
+                                    AppLanguage.ARABIC -> "اختر جهة اتصال"
+                                }
+                            )
                         }
                     }
                 },
                 confirmButton = {
                     Button(onClick = { viewModel.confirmPendingAction() }) {
-                        Text("হোয়াটসঅ্যাপে প্রস্তুত করুন")
+                        Text(strings.confirm)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text(strings.cancel) }
                 }
             )
         }
         is PendingActionConfirmation.AccessibilityClickConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingConfirmation() },
-                title = { Text("স্ক্রিন অ্যাকশন নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(confirm.explanationBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction() }) { Text("ক্লিক করুন") }
+                    Button(onClick = { viewModel.confirmPendingAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text(strings.cancel) }
                 }
             )
         }
         is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingConfirmation() },
-                title = { Text("টেক্সট এন্ট্রি নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(confirm.explanationBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction() }) { Text("বসিয়ে দিন") }
+                    Button(onClick = { viewModel.confirmPendingAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text(strings.cancel) }
                 }
             )
         }
@@ -738,12 +942,10 @@ fun VoiceScreen(
     if (showMicRationale) {
         AlertDialog(
             onDismissRequest = { showMicRationale = false },
-            title = { Text("মাইক্রোফোন অনুমতি প্রয়োজন") },
-            text = {
-                Text("ভয়েস অ্যাসিস্ট্যান্টের মাধ্যমে কথা বলার জন্য মাইক্রোফোন ব্যবহারের অনুমতি দিন। আপনি চাইলে নিচের টেক্সট বক্সে লিখেও ভয়েস উত্তর শুনতে পারেন।")
-            },
+            title = { Text(strings.voiceBlockedFeatureTitle) },
+            text = { Text(strings.voiceMicPermissionNeeded) },
             confirmButton = {
-                TextButton(onClick = { showMicRationale = false }) { Text("ঠিক আছে") }
+                TextButton(onClick = { showMicRationale = false }) { Text(strings.confirm) }
             }
         )
     }

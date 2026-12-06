@@ -9,13 +9,14 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.example.model.AppLanguage
 import com.example.model.ContactCandidate
 import com.example.model.InstalledAppEntry
 import java.net.URLEncoder
 
 /**
- * Safe Android Action Engine executing user-approved Basic Mode intents:
- * - Installed app discovery & launching
+ * Safe Android Action Engine executing user-approved Basic Mode intents with full BN/EN/AR messages:
+ * - Installed app discovery & launching (including Facebook, Instagram, WhatsApp, YouTube)
  * - System settings intents
  * - Authorized contact search, dialer opening, and confirmed call initiation
  * - WhatsApp interface launch & prepared message handoff
@@ -24,17 +25,25 @@ class AndroidActionEngine(private val context: Context) {
 
     private val appAliases: Map<String, List<String>> = mapOf(
         "whatsapp" to listOf("whatsapp", "হোয়াটসঅ্যাপ", "ওয়াটসঅ্যাপ", "واتساب"),
+        "facebook" to listOf("facebook", "fb", "ফেসবুক", "فيسبوك"),
+        "instagram" to listOf("instagram", "insta", "ইনস্টাগ্রাম", "إنستغرام", "انستقرام"),
         "youtube" to listOf("youtube", "ইউটিউব", "يوتيوب"),
         "camera" to listOf("camera", "ক্যামেরা", "ক্যাম", "كاميرا"),
         "gallery" to listOf("gallery", "photos", "গ্যালারি", "ফটো", "ছবি", "المعرض"),
-        "chrome" to listOf("chrome", "browser", "ক্রোম", "ব্রাউজার"),
+        "chrome" to listOf("chrome", "browser", "ক্রোম", "ব্রাউজার", "متصفح"),
         "maps" to listOf("maps", "গুগল ম্যাপ", "ম্যাপ", "خرائط"),
-        "gmail" to listOf("gmail", "mail", "জিমেইল", "ইমেইল"),
-        "phone" to listOf("phone", "dialer", "ফোন", "ডায়ালার"),
-        "contacts" to listOf("contacts", "কন্টাক্টস", "কন্টাক্ট", "নম্বর"),
-        "messages" to listOf("messages", "sms", "মেসেজ", "এসএমএস"),
+        "gmail" to listOf("gmail", "mail", "জিমেইল", "ইমেইল", "بريد"),
+        "phone" to listOf("phone", "dialer", "ফোন", "ডায়ালার", "هاتف"),
+        "contacts" to listOf("contacts", "কন্টাক্টস", "কন্টাক্ট", "নম্বর", "جهات الاتصال"),
+        "messages" to listOf("messages", "sms", "মেসেজ", "এসএমএস", "الرسائل"),
         "settings" to listOf("settings", "সেটিংস", "الإعدادات")
     )
+
+    private fun loc(language: AppLanguage, bn: String, en: String, ar: String): String = when (language) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 
     fun listInstalledLauncherApps(): List<InstalledAppEntry> {
         val pm = context.packageManager
@@ -53,41 +62,46 @@ class AndroidActionEngine(private val context: Context) {
             .sortedBy { it.label.lowercase() }
     }
 
-    fun openAppByQuery(rawQuery: String): Pair<Boolean, String> {
+    fun openAppByQuery(rawQuery: String, language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
         val q = rawQuery.trim().lowercase()
-        if (q.isEmpty()) return false to "কোন অ্যাপ খুলতে চান তা বলুন।"
-
-        // Specialized OS shortcuts first
-        if (appAliases["camera"]!!.any { it in q }) {
-            return openCameraIntent()
-        }
-        if (appAliases["gallery"]!!.any { it in q }) {
-            return openGalleryIntent()
-        }
-        if (appAliases["contacts"]!!.any { it in q }) {
-            return openContactsApp()
-        }
-        if (appAliases["phone"]!!.any { it in q }) {
-            return openDialer("")
-        }
-        if (appAliases["settings"]!!.any { it in q }) {
-            return openSystemSettings("main")
+        if (q.isEmpty()) {
+            return false to loc(
+                language,
+                "কোন অ্যাপ খুলতে চান তা বলুন।",
+                "Please specify which app to open.",
+                "يرجى تحديد التطبيق الذي تريد فتحه."
+            )
         }
 
-        // Package-based direct launches for WhatsApp / YouTube
+        if (appAliases["camera"]!!.any { it in q }) return openCameraIntent(language)
+        if (appAliases["gallery"]!!.any { it in q }) return openGalleryIntent(language)
+        if (appAliases["contacts"]!!.any { it in q }) return openContactsApp(language)
+        if (appAliases["phone"]!!.any { it in q }) return openDialer("", language)
+        if (appAliases["settings"]!!.any { it in q }) return openSystemSettings("main", language)
+
         if (appAliases["whatsapp"]!!.any { it in q }) {
             val waPkg = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { isPackageInstalled(it) }
             if (waPkg != null && launchPackage(waPkg)) {
-                return true to "হোয়াটসঅ্যাপ চালু করা হয়েছে।"
+                return true to loc(language, "হোয়াটসঅ্যাপ চালু করা হয়েছে।", "Opened WhatsApp.", "تم فتح واتساب.")
+            }
+        }
+        if (appAliases["facebook"]!!.any { it in q }) {
+            val fbPkg = listOf("com.facebook.katana", "com.facebook.lite").firstOrNull { isPackageInstalled(it) }
+            if (fbPkg != null && launchPackage(fbPkg)) {
+                return true to loc(language, "ফেসবুক চালু করা হয়েছে।", "Opened Facebook.", "تم فتح فيسبوك.")
+            }
+        }
+        if (appAliases["instagram"]!!.any { it in q }) {
+            if (isPackageInstalled("com.instagram.android") && launchPackage("com.instagram.android")) {
+                return true to loc(language, "ইনস্টাগ্রাম চালু করা হয়েছে।", "Opened Instagram.", "تم فتح إنستغرام.")
             }
         }
         if (appAliases["youtube"]!!.any { it in q }) {
             if (isPackageInstalled("com.google.android.youtube") && launchPackage("com.google.android.youtube")) {
-                return true to "ইউটিউব চালু করা হয়েছে।"
+                return true to loc(language, "ইউটিউব চালু করা হয়েছে।", "Opened YouTube.", "تم فتح يوتيوب.")
             }
         }
 
-        // Fuzzy match across installed launcher apps
         val apps = listInstalledLauncherApps()
         val canonicalKey = appAliases.entries.firstOrNull { (_, aliases) ->
             aliases.any { alias -> alias in q }
@@ -102,9 +116,19 @@ class AndroidActionEngine(private val context: Context) {
         }
 
         return if (matched != null && launchPackage(matched.packageName)) {
-            true to "${matched.label} চালু করা হয়েছে।"
+            true to loc(
+                language,
+                "${matched.label} চালু করা হয়েছে।",
+                "Opened ${matched.label}.",
+                "تم فتح ${matched.label}."
+            )
         } else {
-            false to "'$rawQuery' অ্যাপটি এই ফোনে ইনস্টল করা নেই বা খুঁজে পাওয়া যায়নি।"
+            false to loc(
+                language,
+                "'$rawQuery' অ্যাপটি এই ফোনে ইনস্টল করা নেই বা খুঁজে পাওয়া যায়নি।",
+                "'$rawQuery' does not appear to be installed on this device.",
+                "التطبيق '$rawQuery' غير مثبت أو لم يتم العثور عليه."
+            )
         }
     }
 
@@ -117,63 +141,63 @@ class AndroidActionEngine(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    fun openCameraIntent(): Pair<Boolean, String> {
+    fun openCameraIntent(language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
         val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(intent)
-            true to "ক্যামেরা খোলা হয়েছে।"
+            true to loc(language, "ক্যামেরা খোলা হয়েছে।", "Opened Camera.", "تم فتح الكاميرا.")
         }.getOrElse {
-            false to "ডিভাইসের ক্যামেরা অ্যাপ খোলা যায়নি।"
+            false to loc(language, "ডিভাইসের ক্যামেরা অ্যাপ খোলা যায়নি।", "Could not open device Camera app.", "تعذر فتح تطبيق الكاميرا.")
         }
     }
 
-    fun openGalleryIntent(): Pair<Boolean, String> {
+    fun openGalleryIntent(language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             type = "image/*"
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(intent)
-            true to "গ্যালারি খোলা হয়েছে।"
+            true to loc(language, "গ্যালারি খোলা হয়েছে।", "Opened Gallery.", "تم فتح المعرض.")
         }.getOrElse {
-            false to "গ্যালারি অ্যাপ খোলা যায়নি।"
+            false to loc(language, "গ্যালারি অ্যাপ খোলা যায়নি।", "Could not open Gallery app.", "تعذر فتح تطبيق المعرض.")
         }
     }
 
-    fun openContactsApp(): Pair<Boolean, String> {
+    fun openContactsApp(language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
         val intent = Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(intent)
-            true to "কন্টাক্টস খোলা হয়েছে।"
+            true to loc(language, "কন্টাক্টস খোলা হয়েছে।", "Opened Contacts.", "تم فتح جهات الاتصال.")
         }.getOrElse {
-            false to "কন্টাক্টস অ্যাপ খোলা যায়নি।"
+            false to loc(language, "কন্টাক্টস অ্যাপ খোলা যায়নি।", "Could not open Contacts app.", "تعذر فتح جهات الاتصال.")
         }
     }
 
-    fun openSystemSettings(query: String): Pair<Boolean, String> {
+    fun openSystemSettings(query: String, language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
         val q = query.trim().lowercase()
-        val (action, labelBn) = when {
-            "wifi" in q || "ওয়াইফাই" in q || "wi-fi" in q ->
-                Settings.ACTION_WIFI_SETTINGS to "ওয়াই-ফাই সেটিংস"
-            "bluetooth" in q || "ব্লুটুথ" in q ->
-                Settings.ACTION_BLUETOOTH_SETTINGS to "ব্লুটুথ সেটিংস"
+        val (action, label) = when {
+            "wifi" in q || "ওয়াইফাই" in q || "wi-fi" in q || "واي فاي" in q ->
+                Settings.ACTION_WIFI_SETTINGS to loc(language, "ওয়াই-ফাই সেটিংস", "Wi-Fi Settings", "إعدادات واي فاي")
+            "bluetooth" in q || "ব্লুটুথ" in q || "بلوتوث" in q ->
+                Settings.ACTION_BLUETOOTH_SETTINGS to loc(language, "ব্লুটুথ সেটিংস", "Bluetooth Settings", "إعدادات البلوتوث")
             "display" in q || "ডিসপ্লে" in q || "brightness" in q ->
-                Settings.ACTION_DISPLAY_SETTINGS to "ডিসপ্লে সেটিংস"
+                Settings.ACTION_DISPLAY_SETTINGS to loc(language, "ডিসপ্লে সেটিংস", "Display Settings", "إعدادات العرض")
             "sound" in q || "সাউন্ড" in q || "volume" in q ->
-                Settings.ACTION_SOUND_SETTINGS to "সাউন্ড সেটিংস"
+                Settings.ACTION_SOUND_SETTINGS to loc(language, "সাউন্ড সেটিংস", "Sound Settings", "إعدادات الصوت")
             "location" in q || "লোকেশন" in q ->
-                Settings.ACTION_LOCATION_SOURCE_SETTINGS to "লোকেশন সেটিংস"
+                Settings.ACTION_LOCATION_SOURCE_SETTINGS to loc(language, "লোকেশন সেটিংস", "Location Settings", "إعدادات الموقع")
             "battery" in q || "ব্যাটারি" in q ->
-                Settings.ACTION_BATTERY_SAVER_SETTINGS to "ব্যাটারি সেটিংস"
+                Settings.ACTION_BATTERY_SAVER_SETTINGS to loc(language, "ব্যাটারি সেটিংস", "Battery Settings", "إعدادات البطارية")
             "accessibility" in q || "অ্যাক্সেসিবিলিটি" in q ->
-                Settings.ACTION_ACCESSIBILITY_SETTINGS to "অ্যাক্সেসিবিলিটি সেটিংস"
+                Settings.ACTION_ACCESSIBILITY_SETTINGS to loc(language, "অ্যাক্সেসিবিলিটি সেটিংস", "Accessibility Settings", "إعدادات إمكانية الوصول")
             "notification" in q || "নোটিফিকেশন" in q ->
-                Settings.ACTION_APP_NOTIFICATION_SETTINGS to "নোটিফিকেশন সেটিংস"
-            else -> Settings.ACTION_SETTINGS to "সিস্টেম সেটিংস"
+                Settings.ACTION_APP_NOTIFICATION_SETTINGS to loc(language, "নোটিফিকেশন সেটিংস", "Notification Settings", "إعدادات الإشعارات")
+            else -> Settings.ACTION_SETTINGS to loc(language, "সিস্টেম সেটিংস", "System Settings", "إعدادات النظام")
         }
         val intent = Intent(action).apply {
             if (action == Settings.ACTION_APP_NOTIFICATION_SETTINGS) {
@@ -183,14 +207,14 @@ class AndroidActionEngine(private val context: Context) {
         }
         return runCatching {
             context.startActivity(intent)
-            true to "$labelBn খোলা হয়েছে।"
+            true to loc(language, "$label খোলা হয়েছে।", "Opened $label.", "تم فتح $label.")
         }.getOrElse {
             val fallback = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching {
                 context.startActivity(fallback)
-                true to "মূল সিস্টেম সেটিংস খোলা হয়েছে।"
+                true to loc(language, "মূল সিস্টেম সেটিংস খোলা হয়েছে।", "Opened System Settings.", "تم فتح إعدادات النظام.")
             }.getOrElse {
-                false to "সিস্টেম সেটিংস খোলা যায়নি।"
+                false to loc(language, "সিস্টেম সেটিংস খোলা যায়নি।", "Could not open System Settings.", "تعذر فتح إعدادات النظام.")
             }
         }
     }
@@ -268,36 +292,46 @@ class AndroidActionEngine(private val context: Context) {
         return null
     }
 
-    fun openDialer(phoneNumber: String): Pair<Boolean, String> {
+    fun openDialer(phoneNumber: String, language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
         val uri = if (phoneNumber.isBlank()) Uri.parse("tel:") else Uri.parse("tel:${Uri.encode(phoneNumber)}")
         val intent = Intent(Intent.ACTION_DIAL, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(intent)
-            true to if (phoneNumber.isBlank()) "ডায়ালার খোলা হয়েছে।" else "$phoneNumber নম্বরের জন্য ডায়ালার খোলা হয়েছে।"
+            true to if (phoneNumber.isBlank()) {
+                loc(language, "ডায়ালার খোলা হয়েছে।", "Opened Phone Dialer.", "تم فتح لوحة الاتصال.")
+            } else {
+                loc(language, "$phoneNumber নম্বরের জন্য ডায়ালার খোলা হয়েছে।", "Opened dialer for $phoneNumber.", "تم فتح لوحة الاتصال للرقم $phoneNumber.")
+            }
         }.getOrElse {
-            false to "ফোন ডায়ালার খোলা যায়নি।"
+            false to loc(language, "ফোন ডায়ালার খোলা যায়নি।", "Could not open Phone Dialer.", "تعذر فتح لوحة الاتصال.")
         }
     }
 
-    fun initiateConfirmedCall(phoneNumber: String): Pair<Boolean, String> {
-        if (phoneNumber.isBlank()) return false to "সঠিক ফোন নম্বর পাওয়া যায়নি।"
+    fun initiateConfirmedCall(phoneNumber: String, language: AppLanguage = AppLanguage.BENGALI): Pair<Boolean, String> {
+        if (phoneNumber.isBlank()) {
+            return false to loc(language, "সঠিক ফোন নম্বর পাওয়া যায়নি।", "No valid phone number provided.", "لم يتم العثور على رقم هاتف صالح.")
+        }
         if (!hasCallPhonePermission()) {
-            return openDialer(phoneNumber)
+            return openDialer(phoneNumber, language)
         }
         val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(phoneNumber)}")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(intent)
-            true to "$phoneNumber নম্বরে কল শুরু করা হয়েছে।"
+            true to loc(language, "$phoneNumber নম্বরে কল শুরু করা হয়েছে।", "Calling $phoneNumber.", "جارٍ الاتصال بالرقم $phoneNumber.")
         }.getOrElse {
-            openDialer(phoneNumber)
+            openDialer(phoneNumber, language)
         }
     }
 
-    fun launchWhatsAppPreparedMessage(phoneNumber: String?, message: String): Pair<Boolean, String> {
+    fun launchWhatsAppPreparedMessage(
+        phoneNumber: String?,
+        message: String,
+        language: AppLanguage = AppLanguage.BENGALI
+    ): Pair<Boolean, String> {
         val cleanedNumber = phoneNumber.orEmpty().replace(Regex("[^0-9+]"), "")
         val encodedMsg = URLEncoder.encode(message, "UTF-8")
 
@@ -312,7 +346,12 @@ class AndroidActionEngine(private val context: Context) {
                 true
             }.getOrDefault(false)
             if (started) {
-                return true to "হোয়াটসঅ্যাপে মেসেজটি প্রস্তুত করে খোলা হয়েছে — পাঠানোর আগে দেখে নিন।"
+                return true to loc(
+                    language,
+                    "হোয়াটসঅ্যাপে মেসেজটি প্রস্তুত করে খোলা হয়েছে — পাঠানোর আগে দেখে নিন।",
+                    "Prepared message in WhatsApp — review and tap Send.",
+                    "تم تجهيز الرسالة في واتساب — راجعها ثم اضغط إرسال."
+                )
             }
         }
 
@@ -325,9 +364,19 @@ class AndroidActionEngine(private val context: Context) {
         }
         return runCatching {
             context.startActivity(sendIntent)
-            true to "হোয়াটসঅ্যাপে মেসেজ খসড়া পাঠানো হয়েছে — প্রাপক বেছে নিয়ে নিশ্চিত করে পাঠান।"
+            true to loc(
+                language,
+                "হোয়াটসঅ্যাপে মেসেজ খসড়া পাঠানো হয়েছে — প্রাপক বেছে নিয়ে নিশ্চিত করে পাঠান।",
+                "Opened WhatsApp with prepared draft — pick recipient and send.",
+                "تم فتح واتساب بالمسودة — اختر المستلم وأرسلها."
+            )
         }.getOrElse {
-            false to "হোয়াটসঅ্যাপ খোলা যায়নি বা ইনস্টল করা নেই।"
+            false to loc(
+                language,
+                "হোয়াটসঅ্যাপ খোলা যায়নি বা ইনস্টল করা নেই।",
+                "WhatsApp is not installed or could not be opened.",
+                "تعذر فتح واتساب أو أنه غير مثبت."
+            )
         }
     }
 

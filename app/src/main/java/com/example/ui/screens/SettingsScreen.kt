@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,8 +24,8 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Person
@@ -48,9 +50,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
 import com.example.domain.LocalizedStrings
 import com.example.domain.PrayerTimeCalculator
 import com.example.model.AiModelProfile
@@ -59,12 +63,14 @@ import com.example.model.AppThemeMode
 import com.example.model.ControlMode
 import com.example.model.VoicePersona
 import com.example.service.AriyaFloatingBubbleService
+import com.example.service.AriyaWakeWordService
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
 import com.example.ui.navigation.AriyaRoutes
 import com.example.ui.theme.AriyaTheme
+import com.example.ui.theme.EmeraldSuccess
 import java.util.Locale
 
 @Composable
@@ -72,8 +78,10 @@ fun SettingsScreen(
     preferences: UserPreferences,
     onSetUserName: (String) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
+    onSetAiResponseLanguage: (AppLanguage) -> Unit = {},
     onSetVoicePersona: (VoicePersona) -> Unit,
     onSetVoiceTuning: (Float, Float) -> Unit,
+    onSetWakeWordEnabled: (Boolean) -> Unit = {},
     onSetControlMode: (ControlMode) -> Unit,
     onSetAiModelProfile: (AiModelProfile) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
@@ -84,10 +92,31 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val strings = LocalizedStrings.forLanguage(preferences.language)
-    var nameDraft by remember(preferences.userName) { mutableStateOf(preferences.userName) }
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
+
+    var nameDraft by remember(preferences.userName, lang) {
+        mutableStateOf(preferences.displayUserName(lang))
+    }
     val city = PrayerTimeCalculator.cityById(preferences.prayerCityId)
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
+    val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
+
+    val micPermForWakeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            AriyaWakeWordService.start(context)
+            onSetWakeWordEnabled(true)
+        }
+    }
+
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 
     Column(
         modifier = modifier
@@ -122,7 +151,7 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "শহর: ${city.nameBn} • কণ্ঠ: ${preferences.voicePersona.bengaliName}",
+                                text = "${city.localizedName(lang)} • ${preferences.voicePersona.displayName(lang)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AriyaTheme.colors.goldLight
                             )
@@ -136,7 +165,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = nameDraft,
                             onValueChange = { nameDraft = it },
-                            label = { Text("আপনার নাম") },
+                            label = { Text(ext.settingsNameHint) },
                             leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -150,34 +179,101 @@ fun SettingsScreen(
                                 .height(50.dp)
                                 .testTag("settings_name_save")
                         ) {
-                            Text("সেভ")
+                            Text(strings.save)
                         }
                     }
                 }
             }
 
-            // Language Settings
+            // UI Language & AI Response Language Settings
             item {
-                FuturisticCard {
-                    Text("ভাষা নির্বাচন (Language)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                FuturisticCard(accentBorder = true) {
+                    Text(strings.uiLanguageTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppLanguage.entries.forEach { lang ->
+                        AppLanguage.entries.forEach { langOption ->
                             FilterChip(
-                                selected = lang == preferences.language,
-                                onClick = { onSetLanguage(lang) },
-                                label = { Text(lang.nativeName) },
-                                modifier = Modifier.testTag("settings_lang_${lang.code}")
+                                selected = langOption == lang,
+                                onClick = { onSetLanguage(langOption) },
+                                label = { Text(langOption.nativeName) },
+                                modifier = Modifier.testTag("settings_lang_${langOption.code}")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(strings.aiResponseLangTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppLanguage.entries.forEach { langOption ->
+                            FilterChip(
+                                selected = langOption == preferences.aiResponseLanguage,
+                                onClick = { onSetAiResponseLanguage(langOption) },
+                                label = { Text(langOption.nativeName) },
+                                modifier = Modifier.testTag("settings_ai_lang_${langOption.code}")
                             )
                         }
                     }
                 }
             }
 
+            // Hands-Free "Hello ARIYA" Wake Word Engine Card
+            item {
+                FuturisticCard(accentBorder = isWakeRunning) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Filled.Hearing,
+                                contentDescription = null,
+                                tint = if (isWakeRunning) EmeraldSuccess else MaterialTheme.colorScheme.secondary
+                            )
+                            Column {
+                                Text(strings.wakeWordTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(strings.wakeWordSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Switch(
+                            checked = preferences.wakeWordEnabled || isWakeRunning,
+                            onCheckedChange = { enable ->
+                                if (!enable) {
+                                    AriyaWakeWordService.stop(context)
+                                    onSetWakeWordEnabled(false)
+                                } else {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        AriyaWakeWordService.start(context)
+                                        onSetWakeWordEnabled(true)
+                                    } else {
+                                        micPermForWakeLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_wake_word_switch")
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.wakeWordLimitationNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             // Voice Persona Settings
             item {
                 FuturisticCard {
-                    Text("ভয়েস পারসোনা (Voice Persona)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(strings.voicePersonaTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -185,7 +281,7 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = persona == preferences.voicePersona,
                                     onClick = { onSetVoicePersona(persona) },
-                                    label = { Text("${persona.bengaliName} (${persona.englishName})") },
+                                    label = { Text(persona.displayName(lang)) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -195,14 +291,14 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = persona == preferences.voicePersona,
                                     onClick = { onSetVoicePersona(persona) },
-                                    label = { Text("${persona.bengaliName} (${persona.englishName})") },
+                                    label = { Text(persona.displayName(lang)) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "ভয়েস স্পিড: ${String.format(Locale.US, "%.2fx", preferences.voiceSpeedMultiplier)} • পিচ: ${String.format(Locale.US, "%.2fx", preferences.voicePitchMultiplier)}",
+                            text = "${strings.voiceSpeechSpeed}: ${String.format(Locale.US, "%.2fx", preferences.voiceSpeedMultiplier)} • ${strings.voiceSpeechPitch}: ${String.format(Locale.US, "%.2fx", preferences.voicePitchMultiplier)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -223,45 +319,59 @@ fun SettingsScreen(
             // Dual Mobile Control Mode Settings
             item {
                 FuturisticCard(accentBorder = true) {
-                    Text("মোবাইল কন্ট্রোল মোড (Control Mode)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(ext.mobileModeTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ControlMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = mode == preferences.controlMode,
                                 onClick = { onSetControlMode(mode) },
-                                label = { Text(if (mode == ControlMode.BASIC) "Basic Mode" else "Advanced Mode") },
+                                label = {
+                                    Text(
+                                        if (mode == ControlMode.BASIC) loc("বেসিক মোড", "Basic Mode", "أساسي")
+                                        else loc("অ্যাডভান্সড মোড", "Advanced Mode", "متقدم")
+                                    )
+                                },
                                 modifier = Modifier.testTag("settings_control_mode_${mode.id}")
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = preferences.controlMode.labelBn,
+                        text = preferences.controlMode.label(lang),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // AI Model Profile Selection (Balanced vs Fast)
+            // AI Model Profile Selection
             item {
                 FuturisticCard {
-                    Text("AI মডেল প্রোফাইল (ARIYA Brain V3.1)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loc("AI মডেল প্রোফাইল", "AI Model Profile", "ملف نموذج الذكاء الاصطناعي"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AiModelProfile.entries.forEach { profile ->
                             FilterChip(
                                 selected = profile == preferences.aiModelProfile,
                                 onClick = { onSetAiModelProfile(profile) },
-                                label = { Text(if (profile == AiModelProfile.BALANCED) "Balanced Pro" else "Fast Lite") },
+                                label = {
+                                    Text(
+                                        if (profile == AiModelProfile.BALANCED) loc("ব্যালেন্সড প্রো", "Balanced Pro", "متوازن احترافي")
+                                        else loc("ফাস্ট লাইট", "Fast Lite", "سريع وخفيف")
+                                    )
+                                },
                                 modifier = Modifier.testTag("settings_ai_profile_${profile.id}")
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${preferences.aiModelProfile.titleBn} — ${preferences.aiModelProfile.subtitleBn}",
+                        text = "${preferences.aiModelProfile.title(lang)} — ${preferences.aiModelProfile.subtitle(lang)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -277,8 +387,16 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("ফ্লোটিং অ্যাসিস্ট্যান্ট বাবল", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("অন্য অ্যাপের ওপর ছোট ভাসমান শর্টকাট আইকন (ওভারলে অনুমতি প্রয়োজন)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.voiceFloatingBubble, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = loc(
+                                    "অন্য অ্যাপের ওপর ছোট ভাসমান শর্টকাট আইকন (ওভারলে অনুমতি প্রয়োজন)",
+                                    "Movable quick shortcut bubble over other apps (overlay permission required)",
+                                    "أيقونة اختصار عائمة فوق التطبيقات الأخرى (تتطلب إذن التراكب)"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Switch(
                             checked = isBubbleRunning,
@@ -308,7 +426,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Filled.AutoAwesome, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("স্টুডিও")
+                            Text(strings.tileContentStudio, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { onNavigate(AriyaRoutes.MULTI_APP_WORKFLOW) },
@@ -316,7 +434,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Filled.AccountTree, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("ওয়ার্কফ্লো")
+                            Text(strings.tileAutomation, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { onNavigate(AriyaRoutes.CUSTOM_SHORTCUTS) },
@@ -324,7 +442,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Filled.Bolt, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("শর্টকাট")
+                            Text(strings.shortcutsTitle, maxLines = 1)
                         }
                     }
                 }
@@ -333,14 +451,18 @@ fun SettingsScreen(
             // Theme Settings
             item {
                 FuturisticCard {
-                    Text("থিম নির্বাচন (Theme)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loc("থিম নির্বাচন", "Theme Style", "مظهر التطبيق"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppThemeMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = mode == preferences.themeMode,
                                 onClick = { onSetThemeMode(mode) },
-                                label = { Text(mode.labelBn, style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(mode.label(lang), style = MaterialTheme.typography.labelSmall) },
                                 modifier = Modifier.testTag("settings_theme_${mode.id}")
                             )
                         }
@@ -357,8 +479,8 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("কথোপকথন মেমোরি", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("সংরক্ষিত নোট দিয়ে উত্তর উন্নত করুন", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.memoryTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(ext.memorySubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = preferences.memoryEnabled, onCheckedChange = onSetMemoryEnabled)
                     }
@@ -369,8 +491,20 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("ইন-অ্যাপ সতর্কতা ব্যানার", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("অ্যাপের ভেতর গুরুত্বপূর্ণ সতর্কতা দেখান", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = loc("ইন-অ্যাপ সতর্কতা ব্যানার", "In-App Alerts", "تنبيهات داخل التطبيق"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = loc(
+                                    "অ্যাপের ভেতর গুরুত্বপূর্ণ সতর্কতা দেখান",
+                                    "Show helpful status & safety banners",
+                                    "إظهار تنبيهات الأمان والحالة المهمة"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Switch(checked = preferences.notificationsEnabled, onCheckedChange = onSetNotificationsEnabled)
                     }
@@ -382,7 +516,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Filled.Memory, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("মেমোরি")
+                            Text(strings.navMemory)
                         }
                         OutlinedButton(
                             onClick = { onNavigate(AriyaRoutes.SECURITY) },
@@ -390,7 +524,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Filled.Security, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("প্রাইভেসি")
+                            Text(strings.securityTitle)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -402,7 +536,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("পারমিশন ড্যাশবোর্ড ও ইমার্জেন্সি স্টপ")
+                        Text(strings.permissionsTitle)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
@@ -411,7 +545,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Filled.Extension, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("প্লাগইন স্টোর ও মডিউল ব্যবস্থাপনা")
+                        Text(strings.pluginsTitle)
                     }
                 }
             }
@@ -421,13 +555,11 @@ fun SettingsScreen(
                 FuturisticCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Text("ARIYA AI সম্পর্কে", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(ext.settingsAboutTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "সংস্করণ: ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})\n" +
-                            "আর্কিটেকচার: Kotlin + Jetpack Compose + Room + DataStore + Firebase AI Logic (App Check সুরক্ষিত)।\n" +
-                            "নিরাপত্তা: ক্লায়েন্ট অ্যাপে কোনো API Key বা গোপন তথ্য হার্ডকোড করা নেই। আপনার তথ্য আপনার ফোনেই সুরক্ষিত থাকে।",
+                        text = "V${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})\n${ext.settingsAboutBody}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

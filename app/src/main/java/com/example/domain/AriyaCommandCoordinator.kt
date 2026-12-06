@@ -3,6 +3,7 @@ package com.example.domain
 import android.content.Context
 import com.example.ai.AriyaBrain
 import com.example.data.preferences.UserPreferences
+import com.example.model.AppLanguage
 import com.example.model.AriyaCommandIntent
 import com.example.model.CommandIntentType
 import com.example.model.ContactCandidate
@@ -75,14 +76,20 @@ sealed interface CommandExecutionOutcome {
 }
 
 /**
- * Pipeline coordinator:
- * User Command -> AriyaBrain Intent Router -> ControlMode & Permission Manager -> ActionEngine / Confirmation
+ * Pipeline coordinator (V4.0):
+ * User Command -> AriyaBrain Intent Router -> ControlMode & Permission Manager -> ActionEngine / Workflows / Confirmation
  */
 class AriyaCommandCoordinator(
     private val context: Context,
     private val ariyaBrain: AriyaBrain,
     private val actionEngine: AndroidActionEngine
 ) {
+    private fun loc(lang: AppLanguage, bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
     suspend fun processCommand(
         rawCommand: String,
         preferences: UserPreferences
@@ -95,25 +102,50 @@ class AriyaCommandCoordinator(
         intent: AriyaCommandIntent,
         preferences: UserPreferences
     ): CommandExecutionOutcome {
+        val uiLang = preferences.language
+        val aiLang = preferences.aiResponseLanguage
         return when (intent.intentType) {
             CommandIntentType.OPEN_APP -> {
                 val target = intent.targetName.ifBlank { intent.rawCommand }
-                val (ok, msg) = actionEngine.openAppByQuery(target)
+                val (_, msg) = actionEngine.openAppByQuery(target, uiLang)
                 CommandExecutionOutcome.Executed(intent, msg)
             }
 
             CommandIntentType.OPEN_SETTINGS -> {
                 val target = intent.targetName.ifBlank { intent.rawCommand }
-                val (_, msg) = actionEngine.openSystemSettings(target)
+                val (_, msg) = actionEngine.openSystemSettings(target, uiLang)
                 CommandExecutionOutcome.Executed(intent, msg)
+            }
+
+            CommandIntentType.CREATE_FACEBOOK_POST,
+            CommandIntentType.CREATE_INSTAGRAM_REEL,
+            CommandIntentType.MULTI_APP_WORKFLOW -> {
+                val msg = intent.summaryBn.ifBlank {
+                    loc(
+                        uiLang,
+                        "মাল্টি-অ্যাপ অটোমেশন ওয়ার্কফ্লো খুলছি।",
+                        "Opening Multi-App Automation Workflow.",
+                        "جارٍ فتح سير العمل متعدد التطبيقات."
+                    )
+                }
+                CommandExecutionOutcome.Executed(
+                    intent = intent,
+                    messageBn = msg,
+                    routeToNavigate = AriyaRoutes.MULTI_APP_WORKFLOW
+                )
             }
 
             CommandIntentType.MAKE_CALL -> {
                 if (!preferences.phoneFeatureEnabled) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "কল ফিচার বন্ধ আছে",
-                        messageBn = "পারমিশন ড্যাশবোর্ডে ফোন কল ফিচারটি বন্ধ করা আছে। চালু করে আবার চেষ্টা করুন।",
+                        titleBn = loc(uiLang, "কল ফিচার বন্ধ আছে", "Phone Call Feature Off", "ميزة الاتصال متوقفة"),
+                        messageBn = loc(
+                            uiLang,
+                            "পারমিশন ড্যাশবোর্ডে ফোন কল ফিচারটি বন্ধ করা আছে। চালু করে আবার চেষ্টা করুন।",
+                            "Phone Call feature is disabled in Permission Dashboard. Enable it to continue.",
+                            "تم إيقاف ميزة الاتصال في لوحة الأذونات. قم بتفعيلها للمتابعة."
+                        ),
                         suggestedAction = SuggestedActionType.OPEN_PERMISSION_DASHBOARD
                     )
                 }
@@ -135,9 +167,19 @@ class AriyaCommandCoordinator(
                         candidate = candidate,
                         rawTarget = target,
                         summaryBn = if (candidate != null) {
-                            "${candidate.name} (${candidate.phoneNumber})-কে কল করতে চান?"
+                            loc(
+                                uiLang,
+                                "${candidate.name} (${candidate.phoneNumber})-কে কল করতে চান?",
+                                "Call ${candidate.name} (${candidate.phoneNumber})?",
+                                "هل تريد الاتصال بـ ${candidate.name} (${candidate.phoneNumber})؟"
+                            )
                         } else {
-                            "'$target' কন্টাক্ট খুঁজে পেতে কন্টাক্ট পিকার ব্যবহার করুন অথবা কন্টাক্ট অনুমতি দিন।"
+                            loc(
+                                uiLang,
+                                "'$target' কন্টাক্ট খুঁজে পেতে কন্টাক্ট পিকার ব্যবহার করুন অথবা কন্টাক্ট অনুমতি দিন।",
+                                "Use Contact Picker to choose '$target' or grant Contacts permission.",
+                                "استخدم منتقي جهات الاتصال لاختيار '$target' أو امنح إذن جهات الاتصال."
+                            )
                         }
                     )
                 )
@@ -164,31 +206,54 @@ class AriyaCommandCoordinator(
                 if (preferences.controlMode != ControlMode.ADVANCED) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "অ্যাডভান্সড মোড প্রয়োজন",
-                        messageBn = "স্ক্রিন বিশ্লেষণ ব্যবহার করতে সেটিংস বা মোবাইল কন্ট্রোল থেকে Advanced Mode চালু করুন।",
+                        titleBn = loc(uiLang, "অ্যাডভান্সড মোড প্রয়োজন", "Advanced Mode Required", "الوضع المتقدم مطلوب"),
+                        messageBn = loc(
+                            uiLang,
+                            "স্ক্রিন বিশ্লেষণ ব্যবহার করতে সেটিংস বা মোবাইল কন্ট্রোল থেকে Advanced Mode চালু করুন।",
+                            "Enable Advanced Mode in Settings or Mobile Control to analyze your screen.",
+                            "قم بتفعيل الوضع المتقدم من الإعدادات أو التحكم بالجوال لتحليل الشاشة."
+                        ),
                         suggestedAction = SuggestedActionType.SWITCH_TO_ADVANCED_MODE
                     )
                 }
                 if (!preferences.screenShareFeatureEnabled) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "স্ক্রিন ভিউ বন্ধ আছে",
-                        messageBn = "পারমিশন ড্যাশবোর্ড থেকে স্ক্রিন শেয়ারিং ফিচারটি চালু করুন।",
+                        titleBn = loc(uiLang, "স্ক্রিন ভিউ বন্ধ আছে", "Screen View Disabled", "مشاركة الشاشة متوقفة"),
+                        messageBn = loc(
+                            uiLang,
+                            "পারমিশন ড্যাশবোর্ড থেকে স্ক্রিন শেয়ারিং ফিচারটি চালু করুন।",
+                            "Enable Screen Sharing in Permission Dashboard.",
+                            "قم بتفعيل مشاركة الشاشة من لوحة الأذونات."
+                        ),
                         suggestedAction = SuggestedActionType.OPEN_PERMISSION_DASHBOARD
                     )
                 }
                 if (!AriyaScreenCaptureService.isSharing.value || AriyaScreenCaptureService.latestScreenshot.value == null) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "স্ক্রিন শেয়ারিং চালু করুন",
-                        messageBn = "স্ক্রিন বিশ্লেষণের জন্য অনুমোদিত স্ক্রিন শেয়ার শুরু করতে স্ক্রিন ইন্টেলিজেন্স খুলুন।",
+                        titleBn = loc(uiLang, "স্ক্রিন শেয়ারিং চালু করুন", "Start Screen Sharing", "ابدأ مشاركة الشاشة"),
+                        messageBn = loc(
+                            uiLang,
+                            "স্ক্রিন বিশ্লেষণের জন্য অনুমোদিত স্ক্রিন শেয়ার শুরু করতে স্ক্রিন ইন্টেলিজেন্স খুলুন।",
+                            "Open Screen Control to start user-consented screen sharing.",
+                            "افتح التحكم بالشاشة لبدء مشاركة الشاشة بموافقتك."
+                        ),
                         suggestedAction = SuggestedActionType.OPEN_SCREEN_INTELLIGENCE
                     )
                 }
                 val prompt = if (intent.targetName == "ARABIC_TRANSLATE") {
-                    "এই স্ক্রিনে থাকা আরবি লেখাগুলো খুঁজে বের করো, বাংলায় অনুবাদ ও উচ্চারণ দাও এবং স্ক্রিনটি সংক্ষেপে বোঝাও।"
+                    when (aiLang) {
+                        AppLanguage.BENGALI -> "এই স্ক্রিনে থাকা আরবি লেখাগুলো খুঁজে বের করো, বাংলায় অনুবাদ ও উচ্চারণ দাও এবং স্ক্রিনটি সংক্ষেপে বোঝাও।"
+                        AppLanguage.ENGLISH -> "Find any Arabic text on this screen, translate it clearly into English with pronunciation notes, and summarize the screen."
+                        AppLanguage.ARABIC -> "اشرح النصوص الظاهرة على الشاشة بوضوح وبأسلوب مبسط."
+                    }
                 } else {
-                    "এই স্ক্রিনে এখন কী দেখা যাচ্ছে তা সহজ বাংলায় ব্যাখ্যা করো এবং কোনো আরবি লেখা থাকলে বাংলায় অনুবাদ করো।"
+                    when (aiLang) {
+                        AppLanguage.BENGALI -> "এই স্ক্রিনে এখন কী দেখা যাচ্ছে তা সহজ বাংলায় ব্যাখ্যা করো এবং কোনো আরবি লেখা থাকলে বাংলায় অনুবাদ করো।"
+                        AppLanguage.ENGLISH -> "Explain clearly what is visible on this screen in English, translating any Arabic or Bengali text found."
+                        AppLanguage.ARABIC -> "اشرح بوضوح ما يظهر على هذه الشاشة باللغة العربية."
+                    }
                 }
                 CommandExecutionOutcome.ScreenVisionReady(intent, prompt)
             }
@@ -199,24 +264,39 @@ class AriyaCommandCoordinator(
                 if (preferences.controlMode != ControlMode.ADVANCED) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "অ্যাডভান্সড মোড প্রয়োজন",
-                        messageBn = "ক্লিক, স্ক্রল বা টেক্সট লেখার জন্য Advanced Mode চালু থাকতে হবে।",
+                        titleBn = loc(uiLang, "অ্যাডভান্সড মোড প্রয়োজন", "Advanced Mode Required", "الوضع المتقدم مطلوب"),
+                        messageBn = loc(
+                            uiLang,
+                            "ক্লিক, স্ক্রল বা টেক্সট লেখার জন্য Advanced Mode চালু থাকতে হবে।",
+                            "Advanced Mode must be enabled for clicks, scrolling, or text entry.",
+                            "يجب تفعيل الوضع المتقدم للنقرات والتمرير وإدخال النص."
+                        ),
                         suggestedAction = SuggestedActionType.SWITCH_TO_ADVANCED_MODE
                     )
                 }
                 if (!preferences.accessibilityFeatureEnabled || AriyaAccessibilityService.instance == null) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "অ্যাক্সেসিবিলিটি অনুমোদন প্রয়োজন",
-                        messageBn = "স্ক্রিনে অনুমোদিত অ্যাকশন চালানোর জন্য Android Accessibility Settings থেকে ARIYA AI চালু করুন এবং পারমিশন ড্যাশবোর্ডে অনুমতি দিন।",
+                        titleBn = loc(uiLang, "অ্যাক্সেসিবিলিটি অনুমোদন প্রয়োজন", "Accessibility Permission Needed", "مطلوب إذن إمكانية الوصول"),
+                        messageBn = loc(
+                            uiLang,
+                            "স্ক্রিনে অনুমোদিত অ্যাকশন চালানোর জন্য Android Accessibility Settings থেকে ARIYA AI চালু করুন এবং পারমিশন ড্যাশবোর্ডে অনুমতি দিন।",
+                            "Enable ARIYA AI in Android Accessibility Settings and allow it in Permission Dashboard.",
+                            "قم بتفعيل ARIYA AI من إعدادات إمكانية الوصول في أندرويد ولوحة الأذونات."
+                        ),
                         suggestedAction = SuggestedActionType.OPEN_ACCESSIBILITY_SETTINGS
                     )
                 }
                 if (AriyaAccessibilityService.isEmergencyStopped.value) {
                     return CommandExecutionOutcome.BlockedByModeOrPermission(
                         intent = intent,
-                        titleBn = "ইমার্জেন্সি স্টপ চালু আছে",
-                        messageBn = "স্ক্রিন অটোমেশন জরুরি অবস্থায় বন্ধ আছে। স্ক্রিন ইন্টেলিজেন্স থেকে রিসেট করলে আবার কাজ করবে।",
+                        titleBn = loc(uiLang, "ইমার্জেন্সি স্টপ চালু আছে", "Emergency Stop Active", "الإيقاف الطارئ مفعّل"),
+                        messageBn = loc(
+                            uiLang,
+                            "স্ক্রিন অটোমেশন জরুরি অবস্থায় বন্ধ আছে। স্ক্রিন কন্ট্রোল থেকে রিসেট করলে আবার কাজ করবে।",
+                            "Screen automation is paused by Emergency Stop. Reset it in Screen Control to resume.",
+                            "تم إيقاف أتمتة الشاشة بسبب الإيقاف الطارئ. أعد التعيين من شاشة التحكم للمتابعة."
+                        ),
                         suggestedAction = SuggestedActionType.OPEN_SCREEN_INTELLIGENCE
                     )
                 }
@@ -232,7 +312,12 @@ class AriyaCommandCoordinator(
                             intent = intent,
                             confirmation = PendingActionConfirmation.AccessibilityClickConfirmation(
                                 targetLabel = intent.targetName,
-                                explanationBn = "'${intent.targetName}' বাটনে ক্লিক করার আগে আপনার নিশ্চিতকরণ প্রয়োজন।"
+                                explanationBn = loc(
+                                    uiLang,
+                                    "'${intent.targetName}' বাটনে ক্লিক করার আগে আপনার নিশ্চিতকরণ প্রয়োজন।",
+                                    "Confirm before clicking '${intent.targetName}'.",
+                                    "يرجى التأكيد قبل النقر على '${intent.targetName}'."
+                                )
                             )
                         )
                     }
@@ -242,7 +327,12 @@ class AriyaCommandCoordinator(
                             confirmation = PendingActionConfirmation.AccessibilityTextEntryConfirmation(
                                 targetLabel = intent.targetName,
                                 textToEnter = intent.messageBody,
-                                explanationBn = "স্ক্রিনের ইনপুট বক্সে '${intent.messageBody}' লিখে দেওয়ার আগে নিশ্চিত করুন।"
+                                explanationBn = loc(
+                                    uiLang,
+                                    "স্ক্রিনের ইনপুট বক্সে '${intent.messageBody}' লিখে দেওয়ার আগে নিশ্চিত করুন।",
+                                    "Confirm entering '${intent.messageBody}' into the active input field.",
+                                    "تأكيد كتابة '${intent.messageBody}' في حقل الإدخال."
+                                )
                             )
                         )
                     }
@@ -252,7 +342,9 @@ class AriyaCommandCoordinator(
             CommandIntentType.CAMERA_ACTION -> {
                 CommandExecutionOutcome.Executed(
                     intent = intent,
-                    messageBn = intent.summaryBn.ifBlank { "ক্যামেরা AI খুলছি।" },
+                    messageBn = intent.summaryBn.ifBlank {
+                        loc(uiLang, "ক্যামেরা AI খুলছি।", "Opening Camera AI.", "جارٍ فتح الكاميرا الذكية.")
+                    },
                     routeToNavigate = AriyaRoutes.CAMERA_AI
                 )
             }
@@ -260,7 +352,9 @@ class AriyaCommandCoordinator(
             CommandIntentType.TRANSLATION -> {
                 CommandExecutionOutcome.Executed(
                     intent = intent,
-                    messageBn = intent.summaryBn.ifBlank { "আরবি-বাংলা অনুবাদক খুলছি।" },
+                    messageBn = intent.summaryBn.ifBlank {
+                        loc(uiLang, "অনুবাদক খুলছি।", "Opening Translator.", "جارٍ فتح المترجم.")
+                    },
                     routeToNavigate = AriyaRoutes.TRANSLATOR
                 )
             }
@@ -273,37 +367,57 @@ class AriyaCommandCoordinator(
                 CommandExecutionOutcome.Executed(
                     intent = intent,
                     messageBn = intent.summaryBn.ifBlank {
-                        "দুঃখিত, কমান্ডটি পুরোপুরি বুঝতে পারিনি। যেমন বলুন: 'হোয়াটসঅ্যাপ খোলো', 'আব্বুকে কল দাও', বা 'ওয়াইফাই সেটিংস খোলো'।"
+                        loc(
+                            uiLang,
+                            "দুঃখিত, কমান্ডটি পুরোপুরি বুঝতে পারিনি। যেমন বলুন: 'হোয়াটসঅ্যাপ খোলো', 'আব্বুকে কল দাও', বা 'ওয়াইফাই সেটিংস খোলো'।",
+                            "Sorry, I couldn't match that command. Try 'Open WhatsApp', 'Open WiFi settings', or 'Create a Facebook post'.",
+                            "عذرًا، لم أفهم الأمر بالكامل. جرّب: 'افتح واتساب' أو 'افتح إعدادات واي فاي'."
+                        )
                     }
                 )
             }
         }
     }
 
-    fun executeConfirmedAction(confirmation: PendingActionConfirmation, useDirectCall: Boolean): Pair<Boolean, String> {
+    fun executeConfirmedAction(
+        confirmation: PendingActionConfirmation,
+        useDirectCall: Boolean,
+        language: AppLanguage = AppLanguage.BENGALI
+    ): Pair<Boolean, String> {
         return when (confirmation) {
             is PendingActionConfirmation.CallConfirmation -> {
                 val number = confirmation.candidate?.phoneNumber.orEmpty().ifBlank { confirmation.rawTarget }
                 if (useDirectCall) {
-                    actionEngine.initiateConfirmedCall(number)
+                    actionEngine.initiateConfirmedCall(number, language)
                 } else {
-                    actionEngine.openDialer(number)
+                    actionEngine.openDialer(number, language)
                 }
             }
             is PendingActionConfirmation.WhatsAppConfirmation -> {
                 actionEngine.launchWhatsAppPreparedMessage(
                     phoneNumber = confirmation.candidate?.phoneNumber,
-                    message = confirmation.messageBody
+                    message = confirmation.messageBody,
+                    language = language
                 )
             }
             is PendingActionConfirmation.AccessibilityClickConfirmation -> {
                 val service = AriyaAccessibilityService.instance
-                    ?: return false to "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।"
+                    ?: return false to loc(
+                        language,
+                        "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।",
+                        "Accessibility Service is not connected.",
+                        "خدمة إمكانية الوصول غير متصلة."
+                    )
                 service.clickNodeByLabel(confirmation.targetLabel)
             }
             is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> {
                 val service = AriyaAccessibilityService.instance
-                    ?: return false to "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।"
+                    ?: return false to loc(
+                        language,
+                        "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।",
+                        "Accessibility Service is not connected.",
+                        "خدمة إمكانية الوصول غير متصلة."
+                    )
                 service.enterTextIntoNode(confirmation.targetLabel, confirmation.textToEnter)
             }
         }

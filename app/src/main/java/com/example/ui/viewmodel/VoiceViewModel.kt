@@ -17,6 +17,7 @@ import com.example.model.AriyaModuleId
 import com.example.model.ControlMode
 import com.example.model.VoicePersona
 import com.example.service.AriyaScreenCaptureService
+import com.example.service.AriyaWakeWordService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -91,7 +92,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                         !speechManager.isSpeaking.value &&
                         !speechManager.isListening.value
                     ) {
-                        _restartListeningSignal.tryEmit(prefs.language)
+                        _restartListeningSignal.tryEmit(prefs.aiResponseLanguage)
                     }
                 }
             }
@@ -114,6 +115,23 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     fun setContinuousVoiceMode(enabled: Boolean) {
         viewModelScope.launch {
             container.preferencesRepository.setContinuousVoiceMode(enabled)
+        }
+    }
+
+    fun setAiResponseLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            container.preferencesRepository.setAiResponseLanguage(language)
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setWakeWordEnabled(enabled)
+            if (enabled) {
+                AriyaWakeWordService.start(container.appContext)
+            } else {
+                AriyaWakeWordService.stop(container.appContext)
+            }
         }
     }
 
@@ -163,9 +181,14 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         activeVoiceJob = viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()
             if (!prefs.micFeatureEnabled) {
+                val (title, msg) = when (prefs.language) {
+                    AppLanguage.BENGALI -> "ভয়েস ফিচার বন্ধ আছে" to "পারমিশন ড্যাশবোর্ডে মাইক্রোফোন ফিচারটি বন্ধ করা আছে। চালু করে আবার চেষ্টা করুন।"
+                    AppLanguage.ENGLISH -> "Voice Feature Disabled" to "Microphone feature is turned off in Permission Dashboard. Enable it to continue."
+                    AppLanguage.ARABIC -> "ميزة الصوت معطلة" to "ميزة الميكروفون متوقفة في لوحة الأذونات. قم بتفعيلها للمتابعة."
+                }
                 _uiState.value = VoiceUiState.BlockedNotice(
-                    titleBn = "ভয়েস ফিচার বন্ধ আছে",
-                    messageBn = "পারমিশন ড্যাশবোর্ডে মাইক্রোফোন ফিচারটি বন্ধ করা আছে। চালু করে আবার চেষ্টা করুন।",
+                    titleBn = title,
+                    messageBn = msg,
                     suggestedAction = SuggestedActionType.OPEN_PERMISSION_DASHBOARD
                 )
                 return@launch
@@ -185,7 +208,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                         }
                         is CommandExecutionOutcome.NeedsConfirmation -> {
                             _pendingConfirmation.value = outcome.confirmation
-                            val notice = confirmationVoicePrompt(outcome.confirmation)
+                            val notice = confirmationVoicePrompt(outcome.confirmation, prefs.language)
                             _uiState.value = VoiceUiState.Ready(prompt, notice)
                             speakIfEnabled(notice, prefs)
                             return@launch
@@ -206,9 +229,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                                 return@launch
                             }
                         }
-                        is CommandExecutionOutcome.ChatRequired -> {
-                            // Continue to streaming voice chat below
-                        }
+                        is CommandExecutionOutcome.ChatRequired -> Unit
                     }
                 }
 
@@ -220,14 +241,14 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                     AppLanguage.ARABIC -> "انتهت مهلة الطلب. حاول مرة أخرى."
                     AppLanguage.ENGLISH -> "Voice request timed out. Please try again."
                 }
-                container.securityLogRepository.log("ERROR", "ভয়েস AI টাইমআউট", msg)
+                container.securityLogRepository.log("ERROR", "Voice AI Timeout", msg)
                 _uiState.value = VoiceUiState.Error(message = msg, lastPrompt = prompt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Voice AI failed", e)
                 val friendly = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
-                container.securityLogRepository.log("ERROR", "ভয়েস AI ত্রুটি", friendly)
+                container.securityLogRepository.log("ERROR", "Voice AI Error", friendly)
                 _uiState.value = VoiceUiState.Error(friendly, prompt)
             }
         }
@@ -239,6 +260,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             emptyList()
         }
+        val replyLang = prefs.aiResponseLanguage
         var fullReply = ""
         var spokenUpTo = 0
         var firstChunkSpoken = false
@@ -247,10 +269,10 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
             userMessage = prompt,
             historyMessages = _voiceHistory.value,
             moduleId = AriyaModuleId.VOICE_AI,
-            language = prefs.language,
+            language = replyLang,
             voicePersona = prefs.voicePersona,
             memories = memories,
-            userName = prefs.userName,
+            userName = prefs.displayUserName(replyLang),
             modelProfile = prefs.aiModelProfile
         ).collect { event ->
             when (event) {
@@ -283,7 +305,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                 if (remaining.isNotEmpty()) {
                     speechManager.speakStreamingChunk(
                         sentence = remaining,
-                        language = prefs.language,
+                        language = replyLang,
                         persona = prefs.voicePersona,
                         speedMultiplier = prefs.voiceSpeedMultiplier,
                         pitchMultiplier = prefs.voicePitchMultiplier,
@@ -302,11 +324,12 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         visionPrompt: String,
         prefs: UserPreferences
     ) {
+        val replyLang = prefs.aiResponseLanguage
         var fullReply = ""
         container.ariyaBrain.explainImageStream(
             bitmap = bitmap,
             userQuestion = visionPrompt,
-            language = prefs.language,
+            language = replyLang,
             moduleId = AriyaModuleId.SCREEN_INTELLIGENCE
         ).collect { event ->
             when (event) {
@@ -334,7 +357,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         if (sentence.isEmpty()) return spokenUpTo to false
         speechManager.speakStreamingChunk(
             sentence = sentence,
-            language = prefs.language,
+            language = prefs.aiResponseLanguage,
             persona = prefs.voicePersona,
             speedMultiplier = prefs.voiceSpeedMultiplier,
             pitchMultiplier = prefs.voicePitchMultiplier,
@@ -346,10 +369,15 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     fun confirmPendingAction(useDirectCall: Boolean = true) {
         val pending = _pendingConfirmation.value ?: return
         _pendingConfirmation.value = null
-        val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall)
         viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()
-            _uiState.value = VoiceUiState.Ready("নিশ্চিতকৃত কমান্ড", msg)
+            val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall, prefs.language)
+            val label = when (prefs.language) {
+                AppLanguage.BENGALI -> "নিশ্চিতকৃত কমান্ড"
+                AppLanguage.ENGLISH -> "Confirmed command"
+                AppLanguage.ARABIC -> "أمر مؤكد"
+            }
+            _uiState.value = VoiceUiState.Ready(label, msg)
             speakIfEnabled(msg, prefs)
         }
     }
@@ -360,7 +388,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         _pendingConfirmation.value = when (current) {
             is PendingActionConfirmation.CallConfirmation -> current.copy(
                 candidate = picked,
-                summaryBn = "${picked.name} (${picked.phoneNumber})-কে কল করতে চান?"
+                summaryBn = "${picked.name} (${picked.phoneNumber})"
             )
             is PendingActionConfirmation.WhatsAppConfirmation -> current.copy(
                 candidate = picked
@@ -376,10 +404,13 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     fun switchToAdvancedMode() {
         viewModelScope.launch {
             container.preferencesRepository.setControlMode(ControlMode.ADVANCED)
-            _uiState.value = VoiceUiState.Ready(
-                "মোড আপগ্রেড",
-                "অ্যাডভান্সড মোড চালু করা হয়েছে। এখন স্ক্রিন বিশ্লেষণ ও অনুমোদিত অ্যাকশন ব্যবহার করতে পারবেন।"
-            )
+            val prefs = container.preferencesRepository.preferences.first()
+            val (title, body) = when (prefs.language) {
+                AppLanguage.BENGALI -> "মোড আপগ্রেড" to "অ্যাডভান্সড মোড চালু করা হয়েছে। এখন স্ক্রিন বিশ্লেষণ ও অনুমোদিত অ্যাকশন ব্যবহার করতে পারবেন।"
+                AppLanguage.ENGLISH -> "Mode Upgraded" to "Advanced Mode is now active. You can use Screen Vision and assistive controls."
+                AppLanguage.ARABIC -> "تمت ترقية الوضع" to "تم تفعيل الوضع المتقدم. يمكنك الآن استخدام رؤية الشاشة والإجراءات المساعدة."
+            }
+            _uiState.value = VoiceUiState.Ready(title, body)
         }
     }
 
@@ -388,7 +419,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
             val prefs = container.preferencesRepository.preferences.first()
             speechManager.speak(
                 text = text,
-                language = prefs.language,
+                language = prefs.aiResponseLanguage,
                 persona = prefs.voicePersona,
                 speedMultiplier = prefs.voiceSpeedMultiplier,
                 pitchMultiplier = prefs.voicePitchMultiplier
@@ -400,7 +431,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         if (_autoSpeakReplies.value) {
             speechManager.speak(
                 text = text,
-                language = prefs.language,
+                language = prefs.aiResponseLanguage,
                 persona = prefs.voicePersona,
                 speedMultiplier = prefs.voiceSpeedMultiplier,
                 pitchMultiplier = prefs.voicePitchMultiplier
@@ -408,13 +439,17 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun confirmationVoicePrompt(confirmation: PendingActionConfirmation): String = when (confirmation) {
-        is PendingActionConfirmation.CallConfirmation -> confirmation.summaryBn
-        is PendingActionConfirmation.WhatsAppConfirmation ->
-            "${confirmation.targetQuery.ifBlank { "নির্বাচিত প্রাপক" }}-এর জন্য হোয়াটসঅ্যাপ মেসেজ প্রস্তুত করেছি। পাঠানোর আগে নিশ্চিত করুন।"
-        is PendingActionConfirmation.AccessibilityClickConfirmation -> confirmation.explanationBn
-        is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> confirmation.explanationBn
-    }
+    private fun confirmationVoicePrompt(confirmation: PendingActionConfirmation, language: AppLanguage): String =
+        when (confirmation) {
+            is PendingActionConfirmation.CallConfirmation -> confirmation.summaryBn
+            is PendingActionConfirmation.WhatsAppConfirmation -> when (language) {
+                AppLanguage.BENGALI -> "${confirmation.targetQuery.ifBlank { "নির্বাচিত প্রাপক" }}-এর জন্য হোয়াটসঅ্যাপ মেসেজ প্রস্তুত করেছি। পাঠানোর আগে নিশ্চিত করুন।"
+                AppLanguage.ENGLISH -> "Prepared a WhatsApp message for ${confirmation.targetQuery.ifBlank { "selected contact" }}. Please confirm before opening."
+                AppLanguage.ARABIC -> "تم تجهيز رسالة واتساب لـ ${confirmation.targetQuery.ifBlank { "جهة الاتصال المحددة" }}. يرجى التأكيد قبل الفتح."
+            }
+            is PendingActionConfirmation.AccessibilityClickConfirmation -> confirmation.explanationBn
+            is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> confirmation.explanationBn
+        }
 
     fun clearVoiceConversation() {
         interruptResponse()

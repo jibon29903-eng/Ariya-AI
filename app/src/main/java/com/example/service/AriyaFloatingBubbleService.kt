@@ -7,7 +7,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -20,21 +22,31 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.example.MainActivity
+import com.example.data.preferences.UserPreferencesRepository
 import com.example.domain.AndroidActionEngine
+import com.example.domain.LocalizedStrings
+import com.example.model.AppLanguage
 import com.example.ui.navigation.AriyaRoutes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private const val TAG = "AriyaFloatingBubble"
 
 /**
- * Optional movable floating assistant overlay.
+ * Optional movable floating assistant overlay (V4.0).
  * Safeguards:
  * - Only starts when Settings.canDrawOverlays(context) is true.
  * - No hidden background mic capture or screen recording.
  * - Includes explicit Minimize and Close buttons at all times.
+ * - Fully localized in BN, EN, and AR matching user preferences.
  */
 class AriyaFloatingBubbleService : Service() {
 
@@ -44,6 +56,18 @@ class AriyaFloatingBubbleService : Service() {
     private var panelView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isExpanded = false
+    private var currentLanguage = AppLanguage.BENGALI
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var titleLabel: TextView? = null
+    private var voiceButton: Button? = null
+    private var cmdInputView: EditText? = null
+    private var runButton: Button? = null
+    private var chatChip: Button? = null
+    private var screenChip: Button? = null
+    private var controlChip: Button? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,12 +81,23 @@ class AriyaFloatingBubbleService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createOverlayUi()
         _isRunning.value = true
+
+        serviceScope.launch {
+            val prefs = UserPreferencesRepository(applicationContext).preferences.first()
+            currentLanguage = prefs.language
+            mainHandler.post { applyLocalizedLabels(prefs.language) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        serviceScope.launch {
+            val prefs = UserPreferencesRepository(applicationContext).preferences.first()
+            currentLanguage = prefs.language
+            mainHandler.post { applyLocalizedLabels(prefs.language) }
         }
         return START_STICKY
     }
@@ -95,25 +130,25 @@ class AriyaFloatingBubbleService : Service() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Movable Orb Bubble
+        // V4.0 Glowing Gold + Violet + Cyan Orb Bubble
         val bubbleBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#0891B2"))
+            intArrayOf(Color.parseColor("#6D28D9"), Color.parseColor("#0B1638"), Color.parseColor("#0891B2"))
         ).apply {
             shape = GradientDrawable.OVAL
-            setStroke(dp(2), Color.parseColor("#22D3EE"))
+            setStroke(dp(2), Color.parseColor("#F5C97B"))
         }
 
         val orb = TextView(this).apply {
             text = "✦"
-            textSize = 20f
-            setTextColor(Color.WHITE)
+            textSize = 21f
+            setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
             background = bubbleBg
-            elevation = dp(8).toFloat()
-            contentDescription = "ARIYA Floating Assistant"
+            elevation = dp(10).toFloat()
+            contentDescription = "ARIYA AI V4.0 Floating Assistant"
         }
-        val orbSize = dp(54)
+        val orbSize = dp(56)
 
         var initialX = 0
         var initialY = 0
@@ -153,11 +188,11 @@ class AriyaFloatingBubbleService : Service() {
             }
         }
 
-        // Compact Assistant Panel
+        // Compact V4.0 Navy + Gold Glass Panel
         val panelBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#EE0C1329"))
-            cornerRadius = dp(20).toFloat()
-            setStroke(dp(1), Color.parseColor("#22D3EE"))
+            setColor(Color.parseColor("#F0080E22"))
+            cornerRadius = dp(24).toFloat()
+            setStroke(dp(1), Color.parseColor("#D4AF37"))
         }
 
         val panel = LinearLayout(this).apply {
@@ -167,14 +202,13 @@ class AriyaFloatingBubbleService : Service() {
             visibility = View.GONE
         }
 
-        // Top Header with Minimize & Close
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleTxt = TextView(this).apply {
-            text = "ARIYA V3.0"
-            setTextColor(Color.parseColor("#22D3EE"))
+            text = "ARIYA AI V4.0"
+            setTextColor(Color.parseColor("#F5C97B"))
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -195,13 +229,13 @@ class AriyaFloatingBubbleService : Service() {
         headerRow.addView(closeBtn, LinearLayout.LayoutParams(dp(44), dp(40)))
         panel.addView(headerRow)
 
-        // Voice Shortcut Button (Opens foreground Voice AI; never records silently)
-        val voiceBtnBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#8B5CF6"))
-            cornerRadius = dp(12).toFloat()
+        val voiceBtnBg = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#D4AF37"))
+        ).apply {
+            cornerRadius = dp(14).toFloat()
         }
         val voiceBtn = Button(this).apply {
-            text = "🎙 ভয়েস অ্যাসিস্ট্যান্ট"
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = voiceBtnBg
@@ -217,9 +251,7 @@ class AriyaFloatingBubbleService : Service() {
             }
         )
 
-        // Quick Text Command Input + Run
         val cmdInput = EditText(this).apply {
-            hint = "কমান্ড লিখুন (যেমন: গ্যালারি খোলো)"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#94A3B8"))
             textSize = 13f
@@ -229,11 +261,14 @@ class AriyaFloatingBubbleService : Service() {
             }
             setOnClickListener { enableKeyboardFocus(true) }
         }
+        val runBtnBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#22D3EE"))
+            cornerRadius = dp(12).toFloat()
+        }
         val runCmdBtn = Button(this).apply {
-            text = "চালান"
             isAllCaps = false
-            setTextColor(Color.parseColor("#060916"))
-            setBackgroundColor(Color.parseColor("#22D3EE"))
+            setTextColor(Color.parseColor("#050814"))
+            background = runBtnBg
             setOnClickListener {
                 val cmd = cmdInput.text?.toString()?.trim().orEmpty()
                 if (cmd.isNotEmpty()) {
@@ -244,7 +279,7 @@ class AriyaFloatingBubbleService : Service() {
         }
         panel.addView(
             cmdInput,
-            LinearLayout.LayoutParams(dp(230), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            LinearLayout.LayoutParams(dp(240), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             }
         )
@@ -255,20 +290,19 @@ class AriyaFloatingBubbleService : Service() {
             }
         )
 
-        // Quick App Navigation Shortcuts Row
         val shortcutsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val chatShortcut = createMiniChip("চ্যাট") {
+        val chatShortcut = createMiniChip("") {
             collapsePanel()
             openMainApp(AriyaRoutes.CHAT)
         }
-        val screenShortcut = createMiniChip("স্ক্রিন") {
+        val screenShortcut = createMiniChip("") {
             collapsePanel()
             openMainApp(AriyaRoutes.SCREEN_INTELLIGENCE)
         }
-        val controlShortcut = createMiniChip("কন্ট্রোল") {
+        val controlShortcut = createMiniChip("") {
             collapsePanel()
             openMainApp(AriyaRoutes.MOBILE_CONTROL)
         }
@@ -288,6 +322,15 @@ class AriyaFloatingBubbleService : Service() {
         bubbleView = orb
         panelView = panel
         rootContainer = container
+        titleLabel = titleTxt
+        voiceButton = voiceBtn
+        cmdInputView = cmdInput
+        runButton = runCmdBtn
+        chatChip = chatShortcut
+        screenChip = screenShortcut
+        controlChip = controlShortcut
+
+        applyLocalizedLabels(currentLanguage)
 
         runCatching {
             windowManager?.addView(container, params)
@@ -297,11 +340,26 @@ class AriyaFloatingBubbleService : Service() {
         }
     }
 
+    private fun applyLocalizedLabels(language: AppLanguage) {
+        val strings = LocalizedStrings.forLanguage(language)
+        titleLabel?.text = strings.appHeaderVersion
+        voiceButton?.text = "🎙 ${strings.tileVoiceAi}"
+        cmdInputView?.hint = strings.askAriyaHint
+        runButton?.text = strings.runAction
+        chatChip?.text = strings.navChat
+        screenChip?.text = strings.navScreen
+        controlChip?.text = when (language) {
+            AppLanguage.BENGALI -> "কন্ট্রোল"
+            AppLanguage.ENGLISH -> "Control"
+            AppLanguage.ARABIC -> "التحكم"
+        }
+    }
+
     private fun createMiniChip(label: String, onClick: () -> Unit): Button {
         val bg = GradientDrawable().apply {
             setColor(Color.parseColor("#141E3E"))
             cornerRadius = dp(10).toFloat()
-            setStroke(dp(1), Color.parseColor("#263563"))
+            setStroke(dp(1), Color.parseColor("#3B4F8A"))
         }
         return Button(this).apply {
             text = label
@@ -346,23 +404,33 @@ class AriyaFloatingBubbleService : Service() {
         val lower = command.lowercase()
         val actionEngine = AndroidActionEngine(applicationContext)
         when {
-            "গ্যালারি" in command || "gallery" in lower -> {
-                val (_, msg) = actionEngine.openGalleryIntent()
+            "গ্যালারি" in command || "gallery" in lower || "المعرض" in command -> {
+                val (_, msg) = actionEngine.openGalleryIntent(currentLanguage)
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 collapsePanel()
             }
-            "ক্যামেরা" in command || "camera" in lower -> {
-                val (_, msg) = actionEngine.openCameraIntent()
+            "ক্যামেরা" in command || "camera" in lower || "كاميرا" in command -> {
+                val (_, msg) = actionEngine.openCameraIntent(currentLanguage)
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 collapsePanel()
             }
-            "সেটিংস" in command || "settings" in lower -> {
-                val (_, msg) = actionEngine.openSystemSettings(command)
+            "সেটিংস" in command || "settings" in lower || "الإعدادات" in command -> {
+                val (_, msg) = actionEngine.openSystemSettings(command, currentLanguage)
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 collapsePanel()
             }
-            "হোয়াটসঅ্যাপ খোলো" in command || "open whatsapp" in lower -> {
-                val (_, msg) = actionEngine.openAppByQuery("whatsapp")
+            "হোয়াটসঅ্যাপ খোলো" in command || "open whatsapp" in lower || "افتح واتساب" in command -> {
+                val (_, msg) = actionEngine.openAppByQuery("whatsapp", currentLanguage)
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                collapsePanel()
+            }
+            "ফেসবুক" in command || "facebook" in lower || "فيسبوك" in command -> {
+                val (_, msg) = actionEngine.openAppByQuery("facebook", currentLanguage)
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                collapsePanel()
+            }
+            "ইনস্টাগ্রাম" in command || "instagram" in lower || "إنستغرام" in command -> {
+                val (_, msg) = actionEngine.openAppByQuery("instagram", currentLanguage)
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 collapsePanel()
             }
@@ -397,6 +465,7 @@ class AriyaFloatingBubbleService : Service() {
         bubbleView = null
         panelView = null
         _isRunning.value = false
+        serviceScope.cancel()
         super.onDestroy()
     }
 

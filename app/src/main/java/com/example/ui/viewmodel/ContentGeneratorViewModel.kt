@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
+import com.example.data.repository.MemorySaveResult
 import com.example.di.AppContainer
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
 import com.example.model.AppLanguage
 import com.example.model.ContentLengthOption
 import com.example.model.ContentToneOption
@@ -20,7 +23,7 @@ import kotlinx.coroutines.launch
 
 class ContentGeneratorViewModel(private val container: AppContainer) : ViewModel() {
 
-    private val _contentType = MutableStateFlow(ContentTypeOption.SOCIAL_CAPTION)
+    private val _contentType = MutableStateFlow(ContentTypeOption.FACEBOOK_POST)
     val contentType: StateFlow<ContentTypeOption> = _contentType.asStateFlow()
 
     private val _targetLanguage = MutableStateFlow(AppLanguage.BENGALI)
@@ -47,13 +50,27 @@ class ContentGeneratorViewModel(private val container: AppContainer) : ViewModel
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _saveFeedback = MutableStateFlow<String?>(null)
+    val saveFeedback: StateFlow<String?> = _saveFeedback.asStateFlow()
+
+    private var userOverrodeTargetLanguage = false
     private var activeJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            if (!userOverrodeTargetLanguage) {
+                _targetLanguage.value = prefs.aiResponseLanguage
+            }
+        }
+    }
 
     fun selectContentType(type: ContentTypeOption) {
         _contentType.value = type
     }
 
     fun selectTargetLanguage(language: AppLanguage) {
+        userOverrodeTargetLanguage = true
         _targetLanguage.value = language
     }
 
@@ -82,12 +99,20 @@ class ContentGeneratorViewModel(private val container: AppContainer) : ViewModel
         _isGenerating.value = false
         _generatedText.value = ""
         _errorMessage.value = null
+        _saveFeedback.value = null
+    }
+
+    fun dismissSaveFeedback() {
+        _saveFeedback.value = null
     }
 
     fun generateContent() {
         val topic = _topicInput.value.trim()
         if (topic.isEmpty()) {
-            _errorMessage.value = "অনুগ্রহ করে বিষয় বা মূল লেখা দিন।"
+            viewModelScope.launch {
+                val lang = container.preferencesRepository.preferences.first().language
+                _errorMessage.value = ExtendedLocalizedStrings.forLanguage(lang).studioEmptyError
+            }
             return
         }
 
@@ -96,6 +121,7 @@ class ContentGeneratorViewModel(private val container: AppContainer) : ViewModel
             val prefs = container.preferencesRepository.preferences.first()
             _isGenerating.value = true
             _errorMessage.value = null
+            _saveFeedback.value = null
             _generatedText.value = ""
 
             try {
@@ -108,7 +134,7 @@ class ContentGeneratorViewModel(private val container: AppContainer) : ViewModel
                     length = _length.value,
                     styleNote = _styleNote.value.trim(),
                     modelProfile = prefs.aiModelProfile,
-                    userName = prefs.userName
+                    userName = prefs.displayUserName(prefs.language)
                 ).collect { event ->
                     when (event) {
                         is StreamChunkEvent.Delta -> _generatedText.value = event.accumulatedText
@@ -119,17 +145,44 @@ class ContentGeneratorViewModel(private val container: AppContainer) : ViewModel
                     _generatedText.value = finalOutput
                 }
             } catch (e: TimeoutCancellationException) {
-                val msg = "কনটেন্ট তৈরিতে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
+                val msg = when (prefs.language) {
+                    AppLanguage.BENGALI -> "কনটেন্ট তৈরিতে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
+                    AppLanguage.ENGLISH -> "Content generation timed out. Please try again."
+                    AppLanguage.ARABIC -> "استغرق إنشاء المحتوى وقتًا طويلاً. حاول مرة أخرى."
+                }
                 _errorMessage.value = msg
-                container.securityLogRepository.log("ERROR", "কনটেন্ট স্টুডিও টাইমআউট", msg)
+                container.securityLogRepository.log("ERROR", "Content Studio Timeout", msg)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val msg = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
                 _errorMessage.value = msg
-                container.securityLogRepository.log("ERROR", "কনটেন্ট স্টুডিও ত্রুটি", msg)
+                container.securityLogRepository.log("ERROR", "Content Studio Error", msg)
             } finally {
                 _isGenerating.value = false
+            }
+        }
+    }
+
+    fun saveDraftToMemory() {
+        val content = _generatedText.value.trim()
+        if (content.isBlank()) return
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            val strings = LocalizedStrings.forLanguage(prefs.language)
+            val title = "${_contentType.value.label(prefs.language)}: ${_topicInput.value.trim().take(30)}"
+            when (val res = container.memoryRepository.addMemory(
+                title = title,
+                content = content,
+                category = "Content Studio",
+                enforceSensitiveGuard = prefs.sensitiveDataGuardEnabled
+            )) {
+                MemorySaveResult.Saved -> {
+                    _saveFeedback.value = strings.savedToMemoryMsg
+                }
+                is MemorySaveResult.Blocked -> {
+                    _saveFeedback.value = res.reason
+                }
             }
         }
     }

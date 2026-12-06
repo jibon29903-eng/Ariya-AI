@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-feature
@@ -38,6 +39,9 @@
         <package android:name="com.google.android.gm" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.android.settings" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.facebook.lite" />
+        <package android:name="com.instagram.android" />
     </queries>
 
     <application
@@ -81,6 +85,11 @@
         <service
             android:name=".service.AriyaFloatingBubbleService"
             android:exported="false" />
+
+        <service
+            android:name=".service.AriyaWakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <activity
             android:name=".MainActivity"

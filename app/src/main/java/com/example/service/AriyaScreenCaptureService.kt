@@ -29,9 +29,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.model.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "AriyaScreenCaptureSvc"
 private const val CHANNEL_ID = "ariya_screen_share_channel"
@@ -48,6 +53,18 @@ class AriyaScreenCaptureService : Service() {
     private var screenHeight = 1280
     private var screenDensity = DisplayMetrics.DENSITY_DEFAULT
     private var lastFrameCapturedAtMs = 0L
+
+    private fun currentLang(): AppLanguage = runBlocking {
+        withTimeoutOrNull(150L) {
+            UserPreferencesRepository(applicationContext).preferences.first().language
+        } ?: AppLanguage.BENGALI
+    }
+
+    private fun loc(lang: AppLanguage, bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -67,6 +84,7 @@ class AriyaScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val lang = currentLang()
         when (intent?.action) {
             ACTION_STOP -> {
                 _lastError.value = null
@@ -86,21 +104,26 @@ class AriyaScreenCaptureService : Service() {
                 }
 
                 if (resultCode != Activity.RESULT_OK || resultData == null) {
-                    _lastError.value = "স্ক্রিন শেয়ারিং অনুমতি পাওয়া যায়নি।"
+                    _lastError.value = loc(
+                        lang,
+                        "স্ক্রিন শেয়ারিং অনুমতি পাওয়া যায়নি।",
+                        "Screen sharing permission was not granted.",
+                        "لم يتم منح إذن مشاركة الشاشة."
+                    )
                     _isSharing.value = false
                     stopSelf()
                     return START_NOT_STICKY
                 }
 
-                startForegroundWithNotification()
-                startProjection(resultCode, resultData)
+                startForegroundWithNotification(lang)
+                startProjection(resultCode, resultData, lang)
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startForegroundWithNotification() {
-        val notification = buildNotification()
+    private fun startForegroundWithNotification(lang: AppLanguage) {
+        val notification = buildNotification(lang)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -121,7 +144,7 @@ class AriyaScreenCaptureService : Service() {
         }
     }
 
-    private fun startProjection(resultCode: Int, resultData: Intent) {
+    private fun startProjection(resultCode: Int, resultData: Intent, lang: AppLanguage) {
         cleanupProjectionResources()
         _lastError.value = null
 
@@ -129,7 +152,12 @@ class AriyaScreenCaptureService : Service() {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val projection = manager.getMediaProjection(resultCode, resultData)
             if (projection == null) {
-                _lastError.value = "MediaProjection শুরু করা যায়নি।"
+                _lastError.value = loc(
+                    lang,
+                    "MediaProjection শুরু করা যায়নি।",
+                    "Could not start MediaProjection.",
+                    "تعذر بدء مشاركة الشاشة."
+                )
                 _isSharing.value = false
                 stopForegroundCompat()
                 stopSelf()
@@ -197,7 +225,12 @@ class AriyaScreenCaptureService : Service() {
             _isSharing.value = true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start MediaProjection", e)
-            _lastError.value = "স্ক্রিন শেয়ারিং ব্যর্থ হয়েছে: ${e.localizedMessage.orEmpty()}"
+            _lastError.value = loc(
+                lang,
+                "স্ক্রিন শেয়ারিং ব্যর্থ হয়েছে: ${e.localizedMessage.orEmpty()}",
+                "Screen sharing failed: ${e.localizedMessage.orEmpty()}",
+                "فشلت مشاركة الشاشة: ${e.localizedMessage.orEmpty()}"
+            )
             cleanupProjectionResources()
             _isSharing.value = false
             stopForegroundCompat()
@@ -247,7 +280,7 @@ class AriyaScreenCaptureService : Service() {
         lastFrameCapturedAtMs = 0L
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(lang: AppLanguage): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -270,12 +303,30 @@ class AriyaScreenCaptureService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("ARIYA AI স্ক্রিন ভিউ চালু আছে")
-            .setContentText("আপনার সম্মতিতে স্ক্রিন বিশ্লেষণ প্রস্তুত। বন্ধ করতে Stop চাপুন।")
+            .setContentTitle(
+                loc(
+                    lang,
+                    "ARIYA AI স্ক্রিন ভিউ চালু আছে",
+                    "ARIYA AI Screen View Active",
+                    "عرض شاشة ARIYA AI نشط"
+                )
+            )
+            .setContentText(
+                loc(
+                    lang,
+                    "আপনার সম্মতিতে স্ক্রিন বিশ্লেষণ প্রস্তুত। বন্ধ করতে Stop চাপুন।",
+                    "Screen analysis ready with your consent. Tap Stop to end.",
+                    "تحليل الشاشة جاهز بموافقتك. اضغط إيقاف للإنهاء."
+                )
+            )
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openPending)
-            .addAction(0, "Stop / বন্ধ করুন", stopPending)
+            .addAction(
+                0,
+                loc(lang, "বন্ধ করুন (Stop)", "Stop", "إيقاف"),
+                stopPending
+            )
             .build()
     }
 

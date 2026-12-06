@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,7 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CustomShortcutEntity
+import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
 import com.example.domain.PendingActionConfirmation
+import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
@@ -52,11 +54,16 @@ import com.example.ui.viewmodel.AutomationViewModel
 
 @Composable
 fun CustomShortcutsScreen(
+    preferences: UserPreferences,
     viewModel: AutomationViewModel,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
+
     val shortcuts by viewModel.shortcuts.collectAsStateWithLifecycle()
     val feedback by viewModel.shortcutFeedback.collectAsStateWithLifecycle()
     val pendingShortcutConfirm by viewModel.pendingShortcutConfirm.collectAsStateWithLifecycle()
@@ -67,6 +74,12 @@ fun CustomShortcutsScreen(
     var newCommand by remember { mutableStateOf("") }
     var newRequiresConfirm by remember { mutableStateOf(true) }
     var editingShortcut by remember { mutableStateOf<CustomShortcutEntity?>(null) }
+
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 
     LaunchedEffect(pendingRoute) {
         val route = pendingRoute
@@ -83,8 +96,8 @@ fun CustomShortcutsScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "কাস্টম শর্টকাট ও ম্যাক্রো",
-            subtitle = "এক ট্যাপে কাজের শর্টকাট তৈরি ও চালান",
+            title = strings.shortcutsTitle,
+            subtitle = ext.shortcutsSavedListTitle,
             onBack = onBack
         )
 
@@ -104,7 +117,7 @@ fun CustomShortcutsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(feedback.orEmpty(), color = EmeraldSuccess, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { viewModel.dismissFeedback() }) { Text("ঠিক আছে") }
+                            TextButton(onClick = { viewModel.dismissFeedback() }) { Text(strings.confirm) }
                         }
                     }
                 }
@@ -112,12 +125,12 @@ fun CustomShortcutsScreen(
 
             item {
                 FuturisticCard(accentBorder = true) {
-                    Text("নতুন শর্টকাট যোগ করুন", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(ext.shortcutsCreateTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = newTitle,
                         onValueChange = { newTitle = it },
-                        label = { Text("শর্টকাটের নাম (যেমন: সকালের সূচি)") },
+                        label = { Text(loc("শর্টকাটের নাম (যেমন: সকালের সূচি)", "Shortcut name (e.g. Morning Routine)", "اسم الاختصار (مثل: روتين الصباح)")) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -128,7 +141,7 @@ fun CustomShortcutsScreen(
                     OutlinedTextField(
                         value = newCommand,
                         onValueChange = { newCommand = it },
-                        label = { Text("কমান্ড (যেমন: গ্যালারি খোলো / ওয়াইফাই সেটিংস খোলো)") },
+                        label = { Text(ext.shortcutsTriggerLabel) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -141,7 +154,10 @@ fun CustomShortcutsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("চালানোর আগে কনফার্মেশন চাইবে", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            loc("চালানোর আগে কনফার্মেশন চাইবে", "Ask confirmation before running", "طلب التأكيد قبل التشغيل"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Switch(checked = newRequiresConfirm, onCheckedChange = { newRequiresConfirm = it })
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -166,7 +182,7 @@ fun CustomShortcutsScreen(
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("শর্টকাট সংরক্ষণ করুন")
+                        Text(ext.shortcutsCreateBtn)
                     }
                 }
             }
@@ -186,7 +202,7 @@ fun CustomShortcutsScreen(
                                 color = MaterialTheme.colorScheme.secondary
                             )
                             Text(
-                                text = "ব্যবহৃত হয়েছে: ${shortcut.usageCount} বার",
+                                text = loc("ব্যবহৃত হয়েছে: ${shortcut.usageCount} বার", "Used: ${shortcut.usageCount} times", "استُخدم: ${shortcut.usageCount} مرة"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -209,19 +225,19 @@ fun CustomShortcutsScreen(
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("চালান")
+                            Text(ext.shortcutsTestRunBtn)
                         }
                         IconButton(
                             onClick = { editingShortcut = shortcut },
                             modifier = Modifier.testTag("shortcut_edit_${shortcut.id}")
                         ) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Edit shortcut")
+                            Icon(Icons.Filled.Edit, contentDescription = strings.edit)
                         }
                         IconButton(
                             onClick = { viewModel.deleteShortcut(shortcut.id) },
                             modifier = Modifier.testTag("shortcut_delete_${shortcut.id}")
                         ) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete shortcut")
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = strings.delete)
                         }
                     }
                 }
@@ -237,26 +253,26 @@ fun CustomShortcutsScreen(
 
         AlertDialog(
             onDismissRequest = { editingShortcut = null },
-            title = { Text("শর্টকাট সম্পাদনা") },
+            title = { Text(strings.edit) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = editTitle,
                         onValueChange = { editTitle = it },
-                        label = { Text("শর্টকাটের নাম") },
+                        label = { Text(loc("শর্টকাটের নাম", "Shortcut name", "اسم الاختصار")) },
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = editCommand,
                         onValueChange = { editCommand = it },
-                        label = { Text("কমান্ড") }
+                        label = { Text(ext.shortcutsTriggerLabel) }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("কনফার্মেশন চাইবে", style = MaterialTheme.typography.bodySmall)
+                        Text(loc("কনফার্মেশন চাইবে", "Require confirmation", "يتطلب تأكيدًا"), style = MaterialTheme.typography.bodySmall)
                         Switch(checked = editConfirm, onCheckedChange = { editConfirm = it })
                     }
                 }
@@ -266,11 +282,11 @@ fun CustomShortcutsScreen(
                     viewModel.updateShortcut(toEdit, editTitle, editCommand, editConfirm)
                     editingShortcut = null
                 }) {
-                    Text("আপডেট")
+                    Text(strings.save)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingShortcut = null }) { Text("বাতিল") }
+                TextButton(onClick = { editingShortcut = null }) { Text(strings.cancel) }
             }
         )
     }
@@ -279,13 +295,13 @@ fun CustomShortcutsScreen(
     if (shortcutConfirm != null) {
         AlertDialog(
             onDismissRequest = { viewModel.dismissShortcutConfirmation() },
-            title = { Text("শর্টকাট চালানোর অনুমতি") },
-            text = { Text("'${shortcutConfirm.title}' (${shortcutConfirm.commandText}) চালাতে চান?") },
+            title = { Text(strings.voiceConfirmDialogTitle) },
+            text = { Text("'${shortcutConfirm.title}' (${shortcutConfirm.commandText})") },
             confirmButton = {
-                Button(onClick = { viewModel.confirmAndRunPendingShortcut() }) { Text("হ্যাঁ, চালান") }
+                Button(onClick = { viewModel.confirmAndRunPendingShortcut() }) { Text(strings.runAction) }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.dismissShortcutConfirmation() }) { Text("বাতিল") }
+                TextButton(onClick = { viewModel.dismissShortcutConfirmation() }) { Text(strings.cancel) }
             }
         )
     }
@@ -294,52 +310,52 @@ fun CustomShortcutsScreen(
         is PendingActionConfirmation.CallConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingAction() },
-                title = { Text("কল নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(actionConfirm.summaryBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction(useDirectCall = false) }) { Text("ডায়ালার খুলুন") }
+                    Button(onClick = { viewModel.confirmPendingAction(useDirectCall = false) }) { Text(strings.open) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text(strings.cancel) }
                 }
             )
         }
         is PendingActionConfirmation.WhatsAppConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingAction() },
-                title = { Text("হোয়াটসঅ্যাপ মেসেজ নিশ্চিত করুন") },
-                text = { Text("বার্তা: \"${actionConfirm.messageBody}\"") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
+                text = { Text("\"${actionConfirm.messageBody}\"") },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction() }) { Text("প্রস্তুত করুন") }
+                    Button(onClick = { viewModel.confirmPendingAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text(strings.cancel) }
                 }
             )
         }
         is PendingActionConfirmation.AccessibilityClickConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingAction() },
-                title = { Text("স্ক্রিন ক্লিক নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(actionConfirm.explanationBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction() }) { Text("ক্লিক করুন") }
+                    Button(onClick = { viewModel.confirmPendingAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text(strings.cancel) }
                 }
             )
         }
         is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingAction() },
-                title = { Text("টেক্সট এন্ট্রি নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(actionConfirm.explanationBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction() }) { Text("বসিয়ে দিন") }
+                    Button(onClick = { viewModel.confirmPendingAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingAction() }) { Text(strings.cancel) }
                 }
             )
         }

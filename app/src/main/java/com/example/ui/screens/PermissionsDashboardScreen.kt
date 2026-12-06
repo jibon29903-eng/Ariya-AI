@@ -8,7 +8,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +27,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Emergency
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
@@ -56,9 +55,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
 import com.example.domain.AndroidActionEngine
+import com.example.domain.LocalizedStrings
+import com.example.model.AppLanguage
 import com.example.service.AriyaAccessibilityService
 import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaScreenCaptureService
+import com.example.service.AriyaWakeWordService
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
@@ -72,16 +74,20 @@ fun PermissionsDashboardScreen(
     actionEngine: AndroidActionEngine,
     onToggleFeature: (String, Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onToggleWakeWord: (Boolean) -> Unit = {},
     onEmergencyStopAll: () -> Unit,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
 
     val isSharing by AriyaScreenCaptureService.isSharing.collectAsStateWithLifecycle()
     val isBubbleRunning by AriyaFloatingBubbleService.isRunning.collectAsStateWithLifecycle()
+    val isWakeRunning by AriyaWakeWordService.isRunning.collectAsStateWithLifecycle()
     val isAccessibilityConnected by AriyaAccessibilityService.isServiceConnected.collectAsStateWithLifecycle()
     val isEmergencyStopped by AriyaAccessibilityService.isEmergencyStopped.collectAsStateWithLifecycle()
 
@@ -96,6 +102,12 @@ fun PermissionsDashboardScreen(
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
     val micGranted = isGranted(Manifest.permission.RECORD_AUDIO)
     val cameraGranted = isGranted(Manifest.permission.CAMERA)
     val contactsGranted = isGranted(Manifest.permission.READ_CONTACTS)
@@ -107,6 +119,10 @@ fun PermissionsDashboardScreen(
         true
     }
 
+    val grantedTxt = loc("অনুমোদিত", "Granted", "ممنوح")
+    val deniedTxt = loc("অনুমতি দেওয়া হয়নি", "Not Granted", "غير ممنوح")
+    val grantActionTxt = loc("অনুমতি দিন", "Grant Permission", "منح الإذن")
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -114,8 +130,12 @@ fun PermissionsDashboardScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "পারমিশন ড্যাশবোর্ড",
-            subtitle = "সকল অনুমতি, স্ট্যাটাস, নিয়ন্ত্রণ ও জরুরি স্টপ",
+            title = strings.permissionsTitle,
+            subtitle = loc(
+                "সকল অনুমতি, ওয়েক ওয়ার্ড ও জরুরি স্টপ",
+                "All permissions, Wake Word & Emergency Stop",
+                "الأذونات وكلمة التنبيه والإيقاف الطارئ"
+            ),
             onBack = onBack
         )
 
@@ -129,13 +149,17 @@ fun PermissionsDashboardScreen(
             item {
                 FuturisticCard(accentBorder = true) {
                     Text(
-                        text = "স্বচ্ছতা ও সম্পূর্ণ নিয়ন্ত্রণ",
+                        text = loc("স্বচ্ছতা ও সম্পূর্ণ নিয়ন্ত্রণ", "Transparency & Full Control", "الشفافية والتحكم الكامل"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "এখানে প্রতিটি অনুমতির কারণ, বর্তমান অবস্থা ও ফিচার বন্ধ করার সুইচ রয়েছে। জরুরি অবস্থায় নিচের লাল বোতামে সব সক্রিয় কন্ট্রোল একসাথে বন্ধ হবে।",
+                        text = loc(
+                            "এখানে প্রতিটি অনুমতির কারণ, বর্তমান অবস্থা ও ফিচার বন্ধ করার সুইচ রয়েছে। জরুরি অবস্থায় নিচের লাল বোতামে সব সক্রিয় কন্ট্রোল একসাথে বন্ধ হবে।",
+                            "Review why each permission is needed, inspect status, toggle features off anytime, or halt all active controls instantly.",
+                            "توضح هذه اللوحة سبب كل إذن وحالته الحالية، ويمكنك إيقاف كل الخدمات النشطة فورًا عبر زر الإيقاف الطارئ."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -150,7 +174,7 @@ fun PermissionsDashboardScreen(
                     ) {
                         Icon(Icons.Filled.Emergency, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("জরুরি স্টপ (স্ক্রিন, ভয়েস ও অটোমেশন বন্ধ)")
+                        Text(strings.emergencyStopLabel)
                     }
                 }
             }
@@ -158,15 +182,19 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.Mic,
-                    title = "১. মাইক্রোফোন (Microphone)",
-                    explanationBn = "ভয়েস বাটন চাপলে আপনার বাংলা, ইংরেজি বা আরবি কথা ও কমান্ড শোনার জন্য। ব্যাকগ্রাউন্ডে কখনোই চলে না।",
-                    statusLabel = if (micGranted) "অনুমোদিত" else "অনুমতি দেওয়া হয়নি",
+                    title = loc("১. মাইক্রোফোন (Microphone)", "1. Microphone", "١. الميكروفون"),
+                    explanation = loc(
+                        "ভয়েস বাটন চাপলে আপনার কথা শোনার জন্য। কখনোই গোপনে রেকর্ড হয় না।",
+                        "Used only when you tap Voice Input to listen to your speech commands.",
+                        "يُستخدم عند الضغط على التحدث للاستماع إلى أوامرك الصوتية."
+                    ),
+                    statusLabel = if (micGranted) grantedTxt else deniedTxt,
                     isActive = micGranted && preferences.micFeatureEnabled,
                     featureEnabled = preferences.micFeatureEnabled,
                     onToggleFeature = { onToggleFeature("mic", it) },
-                    actionLabel = if (micGranted) "সিস্টেম সেটিংস" else "অনুমতি দিন",
+                    actionLabel = if (micGranted) strings.tileVoiceAi else grantActionTxt,
                     onActionClick = {
-                        if (micGranted) actionEngine.openSystemSettings("main")
+                        if (micGranted) onNavigate(AriyaRoutes.VOICE)
                         else permLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     testTagPrefix = "perm_mic"
@@ -175,14 +203,41 @@ fun PermissionsDashboardScreen(
 
             item {
                 PermissionDashboardCard(
+                    icon = Icons.Filled.Hearing,
+                    title = loc("২. হ্যালো আরিয়া ওয়েক সার্ভিস", "2. Hello ARIYA Wake Service", "٢. خدمة التنبيه الصوتية"),
+                    explanation = strings.wakeWordLimitationNote,
+                    statusLabel = if (isWakeRunning) strings.wakeWordActiveBadge else strings.wakeWordStandbyBadge,
+                    isActive = isWakeRunning && micGranted,
+                    featureEnabled = preferences.wakeWordEnabled && isWakeRunning,
+                    onToggleFeature = { enabled ->
+                        if (enabled && !micGranted) {
+                            permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            onToggleWakeWord(enabled)
+                        }
+                    },
+                    actionLabel = if (isWakeRunning) strings.wakeWordStopBtn else strings.tileVoiceAi,
+                    onActionClick = {
+                        if (isWakeRunning) onToggleWakeWord(false) else onNavigate(AriyaRoutes.VOICE)
+                    },
+                    testTagPrefix = "perm_wake_word"
+                )
+            }
+
+            item {
+                PermissionDashboardCard(
                     icon = Icons.Filled.CameraAlt,
-                    title = "২. ক্যামেরা (Camera)",
-                    explanationBn = "ক্যামেরা AI-তে সরাসরি ছবি তুলে বাংলায় ব্যাখ্যা বা আরবি অনুবাদ জানার জন্য।",
-                    statusLabel = if (cameraGranted) "অনুমোদিত" else "অনুমতি দেওয়া হয়নি",
+                    title = loc("৩. ক্যামেরা (CameraX & Photo)", "3. Camera (Live Vision & Capture)", "٣. الكاميرا"),
+                    explanation = loc(
+                        "ক্যামেরা AI-তে লাইভ ভিশন বা ছবি তুলে ব্যাখ্যা জানার জন্য।",
+                        "Used for Live CameraX vision and single-frame analysis inside Camera AI.",
+                        "تُستخدم للرؤية المباشرة والتقاط الصور للتحليل في الكاميرا الذكية."
+                    ),
+                    statusLabel = if (cameraGranted) grantedTxt else deniedTxt,
                     isActive = cameraGranted && preferences.cameraFeatureEnabled,
                     featureEnabled = preferences.cameraFeatureEnabled,
                     onToggleFeature = { onToggleFeature("camera", it) },
-                    actionLabel = if (cameraGranted) "ক্যামেরা AI খুলুন" else "অনুমতি দিন",
+                    actionLabel = if (cameraGranted) strings.tileCameraAi else grantActionTxt,
                     onActionClick = {
                         if (cameraGranted) onNavigate(AriyaRoutes.CAMERA_AI)
                         else permLauncher.launch(Manifest.permission.CAMERA)
@@ -194,13 +249,17 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.Contacts,
-                    title = "৩. কন্টাক্টস (Contacts)",
-                    explanationBn = "যেমন 'আব্বুকে কল দাও' বললে নাম ও নম্বর খুঁজে আপনার সামনে দেখিয়ে নিশ্চিত করার জন্য।",
-                    statusLabel = if (contactsGranted) "অনুমোদিত" else "অনুমতি দেওয়া হয়নি",
+                    title = loc("৪. কন্টাক্টস (Contacts)", "4. Contacts", "٤. جهات الاتصال"),
+                    explanation = loc(
+                        "ভয়েস বা মোবাইল কন্ট্রোলে কল ও হোয়াটসঅ্যাপ প্রাপক খুঁজতে ব্যবহৃত হয়।",
+                        "Helps find matching contacts before asking you to confirm a call or WhatsApp draft.",
+                        "يساعد في البحث عن جهات الاتصال لتأكيد المكالمات ورسائل واتساب."
+                    ),
+                    statusLabel = if (contactsGranted) grantedTxt else deniedTxt,
                     isActive = contactsGranted && preferences.contactsFeatureEnabled,
                     featureEnabled = preferences.contactsFeatureEnabled,
                     onToggleFeature = { onToggleFeature("contacts", it) },
-                    actionLabel = if (contactsGranted) "মোবাইল কন্ট্রোল" else "অনুমতি দিন",
+                    actionLabel = if (contactsGranted) strings.mobileControlTitle else grantActionTxt,
                     onActionClick = {
                         if (contactsGranted) onNavigate(AriyaRoutes.MOBILE_CONTROL)
                         else permLauncher.launch(Manifest.permission.READ_CONTACTS)
@@ -212,13 +271,17 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.Call,
-                    title = "৪. ফোন কল (Phone Call)",
-                    explanationBn = "আপনার স্পষ্ট কনফার্মেশনের পর সরাসরি কল শুরু করার জন্য (নিরাপত্তার জন্য কনফার্মেশন ছাড়া কল হয় না)।",
-                    statusLabel = if (phoneGranted) "অনুমোদিত" else "ডায়ালার মোড (অনুমতি নেই)",
+                    title = loc("৫. ফোন কল (Phone Call)", "5. Phone Call", "٥. المكالمات الهاتفية"),
+                    explanation = loc(
+                        "আপনার স্পষ্ট কনফার্মেশনের পর সরাসরি কল শুরু করার জন্য।",
+                        "Places calls only after explicit confirmation; falls back to Dialer if not granted.",
+                        "يجري المكالمات فقط بعد تأكيدك الصريح."
+                    ),
+                    statusLabel = if (phoneGranted) grantedTxt else loc("ডায়ালার মোড", "Dialer Mode", "وضع لوحة الاتصال"),
                     isActive = phoneGranted && preferences.phoneFeatureEnabled,
                     featureEnabled = preferences.phoneFeatureEnabled,
                     onToggleFeature = { onToggleFeature("phone", it) },
-                    actionLabel = if (phoneGranted) "কল অ্যাসিস্ট্যান্ট" else "অনুমতি দিন",
+                    actionLabel = if (phoneGranted) strings.mobileControlTitle else grantActionTxt,
                     onActionClick = {
                         if (phoneGranted) onNavigate(AriyaRoutes.MOBILE_CONTROL)
                         else permLauncher.launch(Manifest.permission.CALL_PHONE)
@@ -230,18 +293,22 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.Notifications,
-                    title = "৫. নোটিফিকেশন (Notifications)",
-                    explanationBn = "স্ক্রিন শেয়ারিং চালু থাকার দৃশ্যমান সতর্কতা ও জরুরি স্টপ বাটন দেখানোর জন্য।",
-                    statusLabel = if (notificationsGranted) "অনুমোদিত" else "অনুমতি দেওয়া হয়নি",
+                    title = loc("৬. নোটিফিকেশন (Notifications)", "6. Notifications", "٦. الإشعارات"),
+                    explanation = loc(
+                        "স্ক্রিন শেয়ারিং ও ওয়েক ওয়ার্ড সার্ভিস চালু থাকলে দৃশ্যমান Stop সতর্কতা দেখায়।",
+                        "Displays persistent status & Stop buttons whenever Wake Word or Screen Share runs.",
+                        "يعرض إشعارًا ظاهرًا مع زر الإيقاف أثناء عمل كلمة التنبيه أو مشاركة الشاشة."
+                    ),
+                    statusLabel = if (notificationsGranted) grantedTxt else deniedTxt,
                     isActive = notificationsGranted && preferences.notificationsEnabled,
                     featureEnabled = preferences.notificationsEnabled,
                     onToggleFeature = onToggleNotifications,
-                    actionLabel = if (notificationsGranted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) "নোটিফিকেশন সেটিংস" else "অনুমতি দিন",
+                    actionLabel = if (notificationsGranted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) strings.navSettings else grantActionTxt,
                     onActionClick = {
                         if (!notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            actionEngine.openSystemSettings("notification")
+                            actionEngine.openSystemSettings("notification", lang)
                         }
                     },
                     testTagPrefix = "perm_notifications"
@@ -251,16 +318,20 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.ScreenShare,
-                    title = "৬. স্ক্রিন শেয়ার (MediaProjection)",
-                    explanationBn = "স্ক্রিন ইন্টেলিজেন্সে আপনার সম্মতিতে স্ক্রিনের লেখা ও আরবি বাংলায় অনুবাদ ও ব্যাখ্যা করার জন্য।",
-                    statusLabel = if (isSharing) "সক্রিয়ভাবে শেয়ার হচ্ছে" else "বন্ধ আছে",
+                    title = loc("৭. স্ক্রিন শেয়ার (MediaProjection)", "7. Screen Share (MediaProjection)", "٧. مشاركة الشاشة"),
+                    explanation = loc(
+                        "আপনার সম্মতিতে স্ক্রিনের লেখা ব্যাখ্যা ও অনুবাদ করার জন্য।",
+                        "Analyzes your screen only when explicitly started; always shows Stop controls.",
+                        "يحلل الشاشة فقط عند تشغيله بموافقتك مع إظهار زر الإيقاف دائمًا."
+                    ),
+                    statusLabel = if (isSharing) strings.activeSuffix else strings.wakeWordStandbyBadge,
                     isActive = isSharing && preferences.screenShareFeatureEnabled,
                     featureEnabled = preferences.screenShareFeatureEnabled,
                     onToggleFeature = { enabled ->
                         if (!enabled) AriyaScreenCaptureService.stopSharing(context)
                         onToggleFeature("screen_share", enabled)
                     },
-                    actionLabel = if (isSharing) "শেয়ার বন্ধ করুন" else "স্ক্রিন ইন্টেলিজেন্স",
+                    actionLabel = if (isSharing) strings.stopSpeaking else strings.tileScreenControl,
                     onActionClick = {
                         if (isSharing) AriyaScreenCaptureService.stopSharing(context)
                         else onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE)
@@ -272,18 +343,22 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.AccessibilityNew,
-                    title = "৭. অ্যাক্সেসিবিলিটি (AccessibilityService)",
-                    explanationBn = "অ্যাডভান্সড মোডে আপনার অনুমোদিত স্ক্রল, বাটন ক্লিক ও টেক্সট লিখতে সহায়তা করার জন্য (সম্পূর্ণ ঐচ্ছিক)।",
+                    title = loc("৮. অ্যাক্সেসিবিলিটি (AccessibilityService)", "8. Accessibility Service", "٨. خدمة إمكانية الوصول"),
+                    explanation = loc(
+                        "অ্যাডভান্সড মোডে আপনার অনুমোদিত স্ক্রল, ক্লিক ও টেক্সট লিখতে সহায়তা করে।",
+                        "Optional assistive helper in Advanced Mode; blocked instantly by Emergency Stop.",
+                        "مساعد اختياري في الوضع المتقدم؛ يتوقف فورًا عبر الإيقاف الطارئ."
+                    ),
                     statusLabel = when {
-                        isEmergencyStopped -> "জরুরি স্টপে বন্ধ"
-                        isAccessibilityConnected -> "সিস্টেমে সংযুক্ত"
-                        else -> "সিস্টেমে নিষ্ক্রিয়"
+                        isEmergencyStopped -> strings.emergencyStopLabel
+                        isAccessibilityConnected -> strings.activeSuffix
+                        else -> strings.wakeWordStandbyBadge
                     },
                     isActive = isAccessibilityConnected && preferences.accessibilityFeatureEnabled && !isEmergencyStopped,
                     featureEnabled = preferences.accessibilityFeatureEnabled,
                     onToggleFeature = { onToggleFeature("accessibility", it) },
-                    actionLabel = "অ্যাক্সেসিবিলিটি সেটিংস",
-                    onActionClick = { actionEngine.openSystemSettings("accessibility") },
+                    actionLabel = strings.navSettings,
+                    onActionClick = { actionEngine.openSystemSettings("accessibility", lang) },
                     testTagPrefix = "perm_accessibility"
                 )
             }
@@ -291,12 +366,16 @@ fun PermissionsDashboardScreen(
             item {
                 PermissionDashboardCard(
                     icon = Icons.Filled.BubbleChart,
-                    title = "৮. ফ্লোটিং বাবল ওভারলে (Display Over Other Apps)",
-                    explanationBn = "অন্য অ্যাপের ওপর ছোট ভাসমান ARIYA শর্টকাট বাবল দেখানোর জন্য (কখনোই গোপনে অডিও বা স্ক্রিন রেকর্ড করে না)।",
+                    title = loc("৯. ফ্লোটিং বাবল ওভারলে", "9. Floating Bubble Overlay", "٩. الفقاعة العائمة"),
+                    explanation = loc(
+                        "অন্য অ্যাপের ওপর ছোট ভাসমান ARIYA শর্টকাট প্যানেল দেখানোর জন্য।",
+                        "Displays an optional movable quick-command bubble over other apps.",
+                        "يعرض فقاعة اختصارات عائمة قابلة للتحريك فوق التطبيقات."
+                    ),
                     statusLabel = when {
-                        isBubbleRunning -> "বাবল চালু আছে"
-                        overlayGranted -> "অনুমোদিত (বন্ধ)"
-                        else -> "অনুমতি দেওয়া হয়নি"
+                        isBubbleRunning -> strings.activeSuffix
+                        overlayGranted -> grantedTxt
+                        else -> deniedTxt
                     },
                     isActive = overlayGranted && preferences.overlayFeatureEnabled && isBubbleRunning,
                     featureEnabled = preferences.overlayFeatureEnabled,
@@ -305,9 +384,9 @@ fun PermissionsDashboardScreen(
                         onToggleFeature("overlay", enabled)
                     },
                     actionLabel = when {
-                        !overlayGranted -> "ওভারলে অনুমতি দিন"
-                        isBubbleRunning -> "ফ্লোটিং বাবল বন্ধ করুন"
-                        else -> "ফ্লোটিং বাবল চালু করুন"
+                        !overlayGranted -> grantActionTxt
+                        isBubbleRunning -> strings.stopSpeaking
+                        else -> strings.open
                     },
                     onActionClick = {
                         if (!overlayGranted) {
@@ -334,7 +413,7 @@ fun PermissionsDashboardScreen(
 private fun PermissionDashboardCard(
     icon: ImageVector,
     title: String,
-    explanationBn: String,
+    explanation: String,
     statusLabel: String,
     isActive: Boolean,
     featureEnabled: Boolean,
@@ -383,7 +462,7 @@ private fun PermissionDashboardCard(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = explanationBn,
+            text = explanation,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

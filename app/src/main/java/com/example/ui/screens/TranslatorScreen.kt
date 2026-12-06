@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,6 +46,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
+import com.example.model.AppLanguage
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
@@ -55,16 +58,27 @@ import com.example.ui.viewmodel.TranslatorViewModel
 
 @Composable
 fun TranslatorScreen(
+    preferences: UserPreferences,
     viewModel: TranslatorViewModel,
     onBack: () -> Unit,
     onSpeakArabicOrBengali: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
+
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isArabicToBengali by viewModel.isArabicToBengali.collectAsStateWithLifecycle()
     val saudiWorkplaceMode by viewModel.isSaudiWorkplaceMode.collectAsStateWithLifecycle()
     var sourceInput by remember { mutableStateOf("") }
+
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 
     val quickSaudiPhrases = if (isArabicToBengali) {
         listOf(
@@ -91,8 +105,8 @@ fun TranslatorScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "আরবি ↔ বাংলা অনুবাদক",
-            subtitle = "সৌদি কর্মক্ষেত্র ও উচ্চারণ সহায়ক",
+            title = strings.translatorTitle,
+            subtitle = ext.translatorSaudiMode,
             onBack = onBack
         )
 
@@ -111,7 +125,7 @@ fun TranslatorScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isArabicToBengali) "العربية (Arabic)" else "বাংলা (Bengali)",
+                            text = if (isArabicToBengali) AppLanguage.ARABIC.labelFor(lang) else AppLanguage.BENGALI.labelFor(lang),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.secondary
@@ -120,10 +134,10 @@ fun TranslatorScreen(
                             onClick = { viewModel.toggleDirection() },
                             modifier = Modifier.testTag("translator_swap_button")
                         ) {
-                            Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap language direction")
+                            Icon(Icons.Filled.SwapHoriz, contentDescription = ext.translatorDirArToBn)
                         }
                         Text(
-                            text = if (isArabicToBengali) "বাংলা (Bengali)" else "العربية (Saudi Arabic)",
+                            text = if (isArabicToBengali) AppLanguage.BENGALI.labelFor(lang) else AppLanguage.ARABIC.labelFor(lang),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -138,12 +152,16 @@ fun TranslatorScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "সৌদি কর্মক্ষেত্র মোড",
+                                text = ext.translatorSaudiMode,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "প্রবাসী ভাই-বোনদের কাজের ভদ্র ও প্রচলিত ভাষা",
+                                text = loc(
+                                    "প্রবাসী ভাই-বোনদের কাজের ভদ্র ও প্রচলিত ভাষা",
+                                    "Polite everyday & Saudi workplace phrasing",
+                                    "عبارات مهذبة ومناسبة لبيئة العمل السعودية"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -159,12 +177,7 @@ fun TranslatorScreen(
                     OutlinedTextField(
                         value = sourceInput,
                         onValueChange = { sourceInput = it },
-                        label = {
-                            Text(
-                                if (isArabicToBengali) "আরবি বাক্য বা শব্দ লিখুন..."
-                                else "বাংলা বাক্য লিখুন..."
-                            )
-                        },
+                        label = { Text(ext.translatorInputLabel) },
                         minLines = 3,
                         maxLines = 6,
                         shape = RoundedCornerShape(16.dp),
@@ -184,14 +197,14 @@ fun TranslatorScreen(
                     ) {
                         Icon(Icons.Filled.Translate, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("অনুবাদ ও উচ্চারণ দেখুন")
+                        Text(ext.translatorTranslateBtn)
                     }
                 }
             }
 
             item {
                 Text(
-                    text = "দ্রুত সৌদি কর্মক্ষেত্র উদাহরণ:",
+                    text = loc("দ্রুত সৌদি কর্মক্ষেত্র উদাহরণ:", "Quick Saudi Workplace Phrases:", "عبارات عمل سريعة:"),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary
                 )
@@ -218,7 +231,7 @@ fun TranslatorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                                Text("ARIYA অনুবাদ ও বাংলা উচ্চারণ তৈরি করছে...")
+                                Text(strings.thinkingNow)
                             }
                         }
                     }
@@ -234,31 +247,31 @@ fun TranslatorScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "অনুবাদ ফলাফল",
+                                    text = loc("অনুবাদ ফলাফল", "Translation Result", "نتيجة الترجمة"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
                                 Row {
                                     IconButton(onClick = { onSpeakArabicOrBengali(res.translatedText) }) {
-                                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak translation")
+                                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = ext.studioSpeakBtn)
                                     }
                                     IconButton(onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         clipboard.setPrimaryClip(ClipData.newPlainText("Translation", res.translatedText))
-                                        Toast.makeText(context, "ক্লিপবোর্ডে কপি হয়েছে", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, strings.copiedMsg, Toast.LENGTH_SHORT).show()
                                     }) {
-                                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy translation")
+                                        Icon(Icons.Filled.ContentCopy, contentDescription = strings.copy)
                                     }
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
-                            TranslationSection("মূল লেখা (Original)", res.originalText)
-                            TranslationSection("অনুবাদ (Translated)", res.translatedText, highlight = true)
-                            TranslationSection("বাংলা উচ্চারণ (Pronunciation)", res.bengaliPronunciation)
-                            TranslationSection("সহজ ব্যাখ্যা (Explanation)", res.simpleExplanation)
-                            TranslationSection("সৌদি কর্মক্ষেত্র টিপস", res.saudiContextNote)
+                            TranslationSection(loc("মূল লেখা", "Original", "النص الأصلي"), res.originalText)
+                            TranslationSection(loc("অনুবাদ", "Translated", "الترجمة"), res.translatedText, highlight = true)
+                            TranslationSection(ext.translatorPronunciationLabel, res.bengaliPronunciation)
+                            TranslationSection(ext.translatorMeaningLabel, res.simpleExplanation)
+                            TranslationSection(ext.translatorContextLabel, res.saudiContextNote)
                         }
                     }
                 }
@@ -269,7 +282,7 @@ fun TranslatorScreen(
                             Text(state.message, color = MaterialTheme.colorScheme.error)
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = { viewModel.translate(sourceInput) }) {
-                                Text("আবার চেষ্টা করুন")
+                                Text(strings.retry)
                             }
                         }
                     }

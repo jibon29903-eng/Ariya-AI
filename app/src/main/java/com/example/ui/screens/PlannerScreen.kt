@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,7 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
 import com.example.domain.PrayerTimeCalculator
+import com.example.model.AppLanguage
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
@@ -49,17 +52,33 @@ import com.example.ui.viewmodel.PlannerViewModel
 
 @Composable
 fun PlannerScreen(
+    preferences: UserPreferences,
     viewModel: PlannerViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
+
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val prayerSummary by viewModel.prayerSummary.collectAsStateWithLifecycle()
 
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
+    val categories = when (lang) {
+        AppLanguage.BENGALI -> listOf("ব্যক্তিগত", "কাজ", "নামাজ/ইবাদত", "পড়াশোনা")
+        AppLanguage.ENGLISH -> listOf("Personal", "Work", "Prayer", "Study")
+        AppLanguage.ARABIC -> listOf("شخصي", "عمل", "صلاة", "دراسة")
+    }
+
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskTime by remember { mutableStateOf("09:00 AM") }
-    var newTaskCategory by remember { mutableStateOf("ব্যক্তিগত") }
-    val categories = listOf("ব্যক্তিগত", "কাজ", "নামাজ/ইবাদত", "পড়াশোনা")
+    var newTaskCategory by remember(lang) { mutableStateOf(categories.first()) }
 
     Column(
         modifier = modifier
@@ -68,8 +87,8 @@ fun PlannerScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "দৈনন্দিন সূচি ও নামাজ",
-            subtitle = "ম্যানুয়াল শহর অনুযায়ী সময়সূচি",
+            title = strings.plannerTitle,
+            subtitle = ext.plannerSelectCity,
             onBack = onBack
         )
 
@@ -99,7 +118,7 @@ fun PlannerScreen(
                             )
                             Column {
                                 Text(
-                                    text = "নামাজের সময়সূচি (${prayerSummary.city.nameBn})",
+                                    text = "${ext.plannerTabPrayer} (${prayerSummary.city.localizedName(lang)})",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -121,7 +140,7 @@ fun PlannerScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "শহর নির্বাচন করুন:",
+                            text = ext.plannerSelectCity,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -131,23 +150,28 @@ fun PlannerScreen(
                             FilterChip(
                                 selected = city.id == prayerSummary.city.id,
                                 onClick = { viewModel.selectCity(city.id) },
-                                label = { Text(city.nameBn) },
+                                label = { Text(city.localizedName(lang)) },
                                 modifier = Modifier.testTag("planner_city_${city.id}")
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    PrayerRow("ফজর (Fajr)", prayerSummary.fajr, prayerSummary.nextPrayerNameEn == "Fajr")
-                    PrayerRow("সূর্যোদয় (Sunrise)", prayerSummary.sunrise, false)
-                    PrayerRow("যোহর (Dhuhr)", prayerSummary.dhuhr, prayerSummary.nextPrayerNameEn == "Dhuhr")
-                    PrayerRow("আসর (Asr)", prayerSummary.asr, prayerSummary.nextPrayerNameEn == "Asr")
-                    PrayerRow("মাগরিব (Maghrib)", prayerSummary.maghrib, prayerSummary.nextPrayerNameEn == "Maghrib")
-                    PrayerRow("এশা (Isha)", prayerSummary.isha, prayerSummary.nextPrayerNameEn == "Isha")
+                    val nextSuffix = loc("(পরবর্তী)", "(Next)", "(القادمة)")
+                    PrayerRow(loc("ফজর", "Fajr", "الفجر"), prayerSummary.fajr, prayerSummary.nextPrayerNameEn == "Fajr", nextSuffix)
+                    PrayerRow(loc("সূর্যোদয়", "Sunrise", "الشروق"), prayerSummary.sunrise, false, nextSuffix)
+                    PrayerRow(loc("যোহর", "Dhuhr", "الظهر"), prayerSummary.dhuhr, prayerSummary.nextPrayerNameEn == "Dhuhr", nextSuffix)
+                    PrayerRow(loc("আসর", "Asr", "العصر"), prayerSummary.asr, prayerSummary.nextPrayerNameEn == "Asr", nextSuffix)
+                    PrayerRow(loc("মাগরিব", "Maghrib", "المغرب"), prayerSummary.maghrib, prayerSummary.nextPrayerNameEn == "Maghrib", nextSuffix)
+                    PrayerRow(loc("এশা", "Isha", "العشاء"), prayerSummary.isha, prayerSummary.nextPrayerNameEn == "Isha", nextSuffix)
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "নোট: এটি ম্যানুয়াল শহর-ভিত্তিক অফলাইন হিসাব এবং ইন-অ্যাপ দৈনিক সূচি (ব্যাকগ্রাউন্ড অ্যালার্ম সেট করা হয়নি)।",
+                        text = loc(
+                            "নোট: এটি ম্যানুয়াল শহর-ভিত্তিক অফলাইন হিসাব এবং ইন-অ্যাপ দৈনিক সূচি।",
+                            "Note: Calculated offline from your manually selected city (no background alarms set).",
+                            "ملاحظة: حساب محلي غير متصل بناءً على المدينة المختارة يدويًا."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -158,7 +182,7 @@ fun PlannerScreen(
             item {
                 FuturisticCard {
                     Text(
-                        text = "নতুন কাজ যোগ করুন",
+                        text = ext.plannerTabTasks,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -176,7 +200,7 @@ fun PlannerScreen(
                     OutlinedTextField(
                         value = newTaskTitle,
                         onValueChange = { newTaskTitle = it },
-                        label = { Text("কাজের বিবরণ") },
+                        label = { Text(ext.plannerAddTaskHint) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -191,7 +215,7 @@ fun PlannerScreen(
                         OutlinedTextField(
                             value = newTaskTime,
                             onValueChange = { newTaskTime = it },
-                            label = { Text("সময়") },
+                            label = { Text(loc("সময়", "Time", "الوقت")) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -212,16 +236,15 @@ fun PlannerScreen(
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("যোগ করুন")
+                            Text(ext.plannerAddTaskBtn)
                         }
                     }
                 }
             }
 
-            // Task list
             item {
                 Text(
-                    text = "আজকের কাজের তালিকা (${tasks.size})",
+                    text = "${ext.plannerTabTasks} (${tasks.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -231,7 +254,7 @@ fun PlannerScreen(
                 item {
                     FuturisticCard {
                         Text(
-                            text = "কোনো কাজ এখনো যোগ করা হয়নি।",
+                            text = loc("কোনো কাজ এখনো যোগ করা হয়নি।", "No tasks added yet.", "لا توجد مهام مضافة بعد."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -264,7 +287,7 @@ fun PlannerScreen(
                             IconButton(onClick = { viewModel.deleteTask(task.id) }) {
                                 Icon(
                                     Icons.Filled.DeleteOutline,
-                                    contentDescription = "Delete task",
+                                    contentDescription = strings.delete,
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             }
@@ -277,7 +300,7 @@ fun PlannerScreen(
 }
 
 @Composable
-private fun PrayerRow(name: String, time: String, isNext: Boolean) {
+private fun PrayerRow(name: String, time: String, isNext: Boolean, nextSuffix: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -286,7 +309,7 @@ private fun PrayerRow(name: String, time: String, isNext: Boolean) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (isNext) "$name (পরবর্তী)" else name,
+            text = if (isNext) "$name $nextSuffix" else name,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (isNext) FontWeight.Bold else FontWeight.Normal,
             color = if (isNext) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface

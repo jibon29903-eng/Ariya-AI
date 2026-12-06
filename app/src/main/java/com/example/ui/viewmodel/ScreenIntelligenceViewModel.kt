@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.StreamChunkEvent
 import com.example.di.AppContainer
 import com.example.domain.PendingActionConfirmation
+import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.model.ControlMode
 import com.example.service.AriyaAccessibilityService
@@ -60,15 +61,37 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     private var liveGuideJob: Job? = null
     private var lastAnalyzedBitmapId: Int = 0
 
+    private fun loc(lang: AppLanguage, bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
     fun startScreenSharing(context: Context, resultCode: Int, data: Intent) {
         AriyaScreenCaptureService.startSharing(context, resultCode, data)
-        _actionFeedback.value = "আপনার অনুমতিক্রমে স্ক্রিন ভিউ চালু হয়েছে।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _actionFeedback.value = loc(
+                lang,
+                "আপনার অনুমতিক্রমে স্ক্রিন ভিউ চালু হয়েছে।",
+                "Screen View started with your consent.",
+                "تم بدء عرض الشاشة بموافقتك."
+            )
+        }
     }
 
     fun stopScreenSharing(context: Context) {
         stopLiveGuide()
         AriyaScreenCaptureService.stopSharing(context)
-        _actionFeedback.value = "স্ক্রিন শেয়ারিং বন্ধ করা হয়েছে।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _actionFeedback.value = loc(
+                lang,
+                "স্ক্রিন শেয়ারিং বন্ধ করা হয়েছে।",
+                "Screen sharing stopped.",
+                "تم إيقاف مشاركة الشاشة."
+            )
+        }
     }
 
     fun toggleLiveGuide(enabled: Boolean) {
@@ -76,32 +99,46 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
             stopLiveGuide()
             return
         }
-        if (!isSharing.value) {
-            _analysisError.value = "লাইভ গাইড চালু করার আগে অনুগ্রহ করে 'স্ক্রিন শেয়ার শুরু' চাপুন।"
-            return
-        }
-        _liveGuideEnabled.value = true
-        liveGuideJob?.cancel()
-        liveGuideJob = viewModelScope.launch {
-            while (isActive && _liveGuideEnabled.value && isSharing.value) {
-                for (sec in 7 downTo 1) {
-                    if (!isActive || !_liveGuideEnabled.value || !isSharing.value) break
-                    _liveCountdownSec.value = sec
-                    delay(1_000)
-                }
-                if (!isActive || !_liveGuideEnabled.value || !isSharing.value) break
-                _liveCountdownSec.value = 0
-                val frame = latestScreenshot.value
-                val frameId = if (frame != null) System.identityHashCode(frame) else 0
-                if (frame != null && frameId != lastAnalyzedBitmapId && !_isAnalyzing.value) {
-                    lastAnalyzedBitmapId = frameId
-                    analyzeCurrentScreenInternal(
-                        customQuestion = "বর্তমান স্ক্রিনে নতুন কী দেখা যাচ্ছে তা ২-৩ বাক্যে সহজ বাংলায় ব্যাখ্যা করো এবং কোনো আরবি থাকলে অর্থ বলো।",
-                        translateArabicOnly = false
-                    )
-                }
+        viewModelScope.launch {
+            val prefs = container.preferencesRepository.preferences.first()
+            val lang = prefs.language
+            if (!isSharing.value) {
+                _analysisError.value = loc(
+                    lang,
+                    "লাইভ গাইড চালু করার আগে অনুগ্রহ করে 'স্ক্রিন শেয়ার শুরু' চাপুন।",
+                    "Please tap 'Start Screen Share' before enabling Live Screen Guide.",
+                    "يرجى الضغط على 'بدء مشاركة الشاشة' أولاً."
+                )
+                return@launch
             }
-            stopLiveGuide()
+            _liveGuideEnabled.value = true
+            liveGuideJob?.cancel()
+            liveGuideJob = viewModelScope.launch {
+                while (isActive && _liveGuideEnabled.value && isSharing.value) {
+                    for (sec in 7 downTo 1) {
+                        if (!isActive || !_liveGuideEnabled.value || !isSharing.value) break
+                        _liveCountdownSec.value = sec
+                        delay(1_000)
+                    }
+                    if (!isActive || !_liveGuideEnabled.value || !isSharing.value) break
+                    _liveCountdownSec.value = 0
+                    val frame = latestScreenshot.value
+                    val frameId = if (frame != null) System.identityHashCode(frame) else 0
+                    if (frame != null && frameId != lastAnalyzedBitmapId && !_isAnalyzing.value) {
+                        lastAnalyzedBitmapId = frameId
+                        analyzeCurrentScreenInternal(
+                            customQuestion = loc(
+                                prefs.aiResponseLanguage,
+                                "বর্তমান স্ক্রিনে নতুন কী দেখা যাচ্ছে তা ২-৩ বাক্যে সহজ বাংলায় ব্যাখ্যা করো।",
+                                "Summarize what is new on this screen in 2-3 clear English sentences.",
+                                "لخص ما يظهر على هذه الشاشة في جملتين أو ثلاث جمل واضحة."
+                            ),
+                            translateArabicOnly = false
+                        )
+                    }
+                }
+                stopLiveGuide()
+            }
         }
     }
 
@@ -114,15 +151,29 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
 
     fun enableAdvancedMode() {
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
             container.preferencesRepository.setControlMode(ControlMode.ADVANCED)
-            _actionFeedback.value = "অ্যাডভান্সড মোড চালু করা হয়েছে।"
+            _actionFeedback.value = loc(
+                lang,
+                "অ্যাডভান্সড মোড চালু করা হয়েছে।",
+                "Advanced Mode enabled.",
+                "تم تفعيل الوضع المتقدم."
+            )
         }
     }
 
     fun analyzeCurrentScreen(customQuestion: String, translateArabicOnly: Boolean = false) {
         val frame = latestScreenshot.value
         if (frame == null) {
-            _analysisError.value = "প্রথমে 'স্ক্রিন শেয়ার শুরু করুন' চাপুন এবং স্ক্রিনের একটি ফ্রেম আসতে দিন।"
+            viewModelScope.launch {
+                val lang = container.preferencesRepository.preferences.first().language
+                _analysisError.value = loc(
+                    lang,
+                    "প্রথমে 'স্ক্রিন শেয়ার শুরু করুন' চাপুন এবং স্ক্রিনের একটি ফ্রেম আসতে দিন।",
+                    "Tap 'Start Screen Share' first and wait for a frame.",
+                    "اضغط على 'بدء مشاركة الشاشة' أولاً."
+                )
+            }
             return
         }
         lastAnalyzedBitmapId = System.identityHashCode(frame)
@@ -134,8 +185,15 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     private suspend fun analyzeCurrentScreenInternal(customQuestion: String, translateArabicOnly: Boolean) {
         val frame = latestScreenshot.value ?: return
         val prefs = container.preferencesRepository.preferences.first()
+        val uiLang = prefs.language
+        val aiLang = prefs.aiResponseLanguage
         if (!prefs.screenShareFeatureEnabled) {
-            _analysisError.value = "পারমিশন ড্যাশবোর্ডে স্ক্রিন শেয়ারিং ফিচার বন্ধ করা আছে।"
+            _analysisError.value = loc(
+                uiLang,
+                "পারমিশন ড্যাশবোর্ডে স্ক্রিন শেয়ারিং ফিচার বন্ধ করা আছে।",
+                "Screen Sharing feature is turned off in Permission Dashboard.",
+                "تم إيقاف ميزة مشاركة الشاشة في لوحة الأذونات."
+            )
             return
         }
         _isAnalyzing.value = true
@@ -144,8 +202,18 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
 
         val effectivePrompt = when {
             customQuestion.isNotBlank() -> customQuestion.trim()
-            translateArabicOnly -> "এই স্ক্রিনের ছবিতে থাকা সমস্ত আরবি লেখা শনাক্ত করো এবং প্রতিটি লেখার সহজ বাংলা অনুবাদ ও উচ্চারণ দাও।"
-            else -> "এই স্ক্রিনে এখন কী দেখা যাচ্ছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো আরবি বা ইংরেজি লেখা থাকলে তার অর্থ ও প্রয়োজনীয় পরবর্তী করণীয় বলো।"
+            translateArabicOnly -> loc(
+                aiLang,
+                "এই স্ক্রিনের ছবিতে থাকা সমস্ত আরবি লেখা শনাক্ত করো এবং প্রতিটি লেখার সহজ বাংলা অনুবাদ ও উচ্চারণ দাও।",
+                "Find all Arabic text on this screen and provide clear English translations with pronunciation notes.",
+                "حدد النصوص الموجودة على هذه الشاشة واشرحها أو ترجمها بوضوح."
+            )
+            else -> loc(
+                aiLang,
+                "এই স্ক্রিনে এখন কী দেখা যাচ্ছে তা সহজ ও পরিষ্কার বাংলায় ব্যাখ্যা করো। কোনো আরবি বা ইংরেজি লেখা থাকলে তার অর্থ বলো।",
+                "Explain clearly in English what is currently visible on this screen, translating any Arabic or Bengali text.",
+                "اشرح بوضوح ما يظهر حاليًا على هذه الشاشة باللغة العربية."
+            )
         }
 
         try {
@@ -153,7 +221,7 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
             container.ariyaBrain.explainImageStream(
                 bitmap = frame,
                 userQuestion = effectivePrompt,
-                language = prefs.language,
+                language = aiLang,
                 moduleId = AriyaModuleId.SCREEN_INTELLIGENCE
             ).collect { event ->
                 when (event) {
@@ -165,15 +233,20 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
                 _analysisOutput.value = finalResult
             }
         } catch (e: TimeoutCancellationException) {
-            val msg = "স্ক্রিন বিশ্লেষণে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
+            val msg = loc(
+                uiLang,
+                "স্ক্রিন বিশ্লেষণে সময় বেশি লাগছে। আবার চেষ্টা করুন।",
+                "Screen analysis timed out. Please retry.",
+                "انتهت مهلة تحليل الشاشة. حاول مرة أخرى."
+            )
             _analysisError.value = msg
-            container.securityLogRepository.log("ERROR", "স্ক্রিন বিশ্লেষণ টাইমআউট", msg)
+            container.securityLogRepository.log("ERROR", "Screen Analysis Timeout", msg)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val msg = container.ariyaBrain.formatUserFriendlyError(e, prefs.language)
+            val msg = container.ariyaBrain.formatUserFriendlyError(e, uiLang)
             _analysisError.value = msg
-            container.securityLogRepository.log("ERROR", "স্ক্রিন বিশ্লেষণ ত্রুটি", msg)
+            container.securityLogRepository.log("ERROR", "Screen Analysis Error", msg)
         } finally {
             _isAnalyzing.value = false
         }
@@ -186,7 +259,7 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
             val prefs = container.preferencesRepository.preferences.first()
             speechManager.speak(
                 text = text,
-                language = prefs.language,
+                language = prefs.aiResponseLanguage,
                 persona = prefs.voicePersona,
                 speedMultiplier = prefs.voiceSpeedMultiplier,
                 pitchMultiplier = prefs.voicePitchMultiplier
@@ -195,54 +268,89 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
     }
 
     fun inspectUiNodes() {
-        val service = AriyaAccessibilityService.instance
-        if (service == null) {
-            _actionFeedback.value = "অ্যাক্সেসিবিলিটি সার্ভিস চালু নেই। Android Settings থেকে ARIYA AI চালু করুন।"
-            return
-        }
-        val nodes = service.inspectVisibleNodes()
-        _actionFeedback.value = if (nodes.isEmpty()) {
-            "সক্রিয় উইন্ডোতে দৃশ্যমান কোনো বাটন বা ইনপুট পাওয়া যায়নি।"
-        } else {
-            "${nodes.size}টি অ্যাক্সেসযোগ্য UI উপাদান পড়া হয়েছে।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val service = AriyaAccessibilityService.instance
+            if (service == null) {
+                _actionFeedback.value = loc(
+                    lang,
+                    "অ্যাক্সেসিবিলিটি সার্ভিস চালু নেই। Android Settings থেকে ARIYA AI চালু করুন।",
+                    "Accessibility Service is not active. Enable ARIYA AI in Android Settings.",
+                    "خدمة إمكانية الوصول غير مفعلة. فعّل ARIYA AI من إعدادات أندرويد."
+                )
+                return@launch
+            }
+            val nodes = service.inspectVisibleNodes()
+            _actionFeedback.value = if (nodes.isEmpty()) {
+                loc(lang, "দৃশ্যমান কোনো বাটন বা ইনপুট পাওয়া যায়নি।", "No accessible UI elements found.", "لم يتم العثور على عناصر واجهة مستخدم.")
+            } else {
+                loc(lang, "${nodes.size}টি UI উপাদান পড়া হয়েছে।", "Inspected ${nodes.size} UI elements.", "تم فحص ${nodes.size} عنصر واجهة.")
+            }
         }
     }
 
     fun scrollScreen(scrollDown: Boolean) {
-        val service = AriyaAccessibilityService.instance
-        if (service == null) {
-            _actionFeedback.value = "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।"
-            return
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val service = AriyaAccessibilityService.instance
+            if (service == null) {
+                _actionFeedback.value = loc(
+                    lang,
+                    "অ্যাক্সেসিবিলিটি সার্ভিস সংযুক্ত নেই।",
+                    "Accessibility Service is not connected.",
+                    "خدمة إمكانية الوصول غير متصلة."
+                )
+                return@launch
+            }
+            val (_, msg) = service.scrollScreen(scrollDown)
+            _actionFeedback.value = msg
         }
-        val (_, msg) = service.scrollScreen(scrollDown)
-        _actionFeedback.value = msg
     }
 
     fun requestClickConfirmation(label: String) {
         if (label.isBlank()) return
-        _pendingConfirmation.value = PendingActionConfirmation.AccessibilityClickConfirmation(
-            targetLabel = label.trim(),
-            explanationBn = "'${label.trim()}' বাটনে ক্লিক করার আগে আপনার অনুমতি নিশ্চিত করুন।"
-        )
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _pendingConfirmation.value = PendingActionConfirmation.AccessibilityClickConfirmation(
+                targetLabel = label.trim(),
+                explanationBn = loc(
+                    lang,
+                    "'${label.trim()}' বাটনে ক্লিক করার আগে আপনার অনুমতি নিশ্চিত করুন।",
+                    "Confirm before clicking '${label.trim()}'.",
+                    "يرجى التأكيد قبل النقر على '${label.trim()}'."
+                )
+            )
+        }
     }
 
     fun requestTextEntryConfirmation(targetLabel: String, textToEnter: String) {
-        if (textToEnter.isBlank()) {
-            _actionFeedback.value = "বসানোর জন্য টেক্সট লিখুন।"
-            return
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            if (textToEnter.isBlank()) {
+                _actionFeedback.value = loc(lang, "বসানোর জন্য টেক্সট লিখুন।", "Enter text to insert.", "أدخل النص لإدراجه.")
+                return@launch
+            }
+            _pendingConfirmation.value = PendingActionConfirmation.AccessibilityTextEntryConfirmation(
+                targetLabel = targetLabel.trim(),
+                textToEnter = textToEnter,
+                explanationBn = loc(
+                    lang,
+                    "ইনপুট ফিল্ডে '$textToEnter' লিখে দেওয়ার আগে নিশ্চিত করুন।",
+                    "Confirm inserting '$textToEnter' into input field.",
+                    "تأكيد إدخال '$textToEnter' في حقل الإدخال."
+                )
+            )
         }
-        _pendingConfirmation.value = PendingActionConfirmation.AccessibilityTextEntryConfirmation(
-            targetLabel = targetLabel.trim(),
-            textToEnter = textToEnter,
-            explanationBn = "ইনপুট ফিল্ডে '$textToEnter' লিখে দেওয়ার আগে নিশ্চিত করুন।"
-        )
     }
 
     fun confirmPendingNodeAction() {
         val pending = _pendingConfirmation.value ?: return
         _pendingConfirmation.value = null
-        val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall = false)
-        _actionFeedback.value = msg
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall = false, language = lang)
+            _actionFeedback.value = msg
+        }
     }
 
     fun dismissPendingConfirmation() {
@@ -254,12 +362,23 @@ class ScreenIntelligenceViewModel(private val container: AppContainer) : ViewMod
         AriyaScreenCaptureService.stopSharing(context)
         AriyaAccessibilityService.triggerEmergencyStop()
         speechManager.interruptAll()
-        _actionFeedback.value = "ইমার্জেন্সি স্টপ: স্ক্রিন শেয়ারিং, ভয়েস এবং সব অ্যাক্সেসিবিলিটি অ্যাকশন বন্ধ করা হয়েছে।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _actionFeedback.value = loc(
+                lang,
+                "ইমার্জেন্সি স্টপ: স্ক্রিন শেয়ারিং, ভয়েস এবং সব অ্যাক্সেসিবিলিটি অ্যাকশন বন্ধ করা হয়েছে।",
+                "Emergency Stop: Screen sharing, voice, and accessibility actions halted.",
+                "إيقاف طارئ: تم إيقاف مشاركة الشاشة والصوت وإجراءات إمكانية الوصول."
+            )
+        }
     }
 
     fun resetEmergencyStop() {
         AriyaAccessibilityService.clearEmergencyStop()
-        _actionFeedback.value = "ইমার্জেন্সি স্টপ রিসেট করা হয়েছে।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            _actionFeedback.value = loc(lang, "ইমার্জেন্সি স্টপ রিসেট করা হয়েছে।", "Emergency Stop reset.", "تمت إعادة تعيين الإيقاف الطارئ.")
+        }
     }
 
     override fun onCleared() {

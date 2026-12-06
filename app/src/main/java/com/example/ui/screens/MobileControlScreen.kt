@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -30,6 +28,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
@@ -61,8 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
 import com.example.domain.PendingActionConfirmation
 import com.example.domain.SuggestedActionType
+import com.example.model.AppLanguage
 import com.example.model.ControlMode
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
@@ -80,6 +82,10 @@ fun MobileControlScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
+
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -131,7 +137,7 @@ fun MobileControlScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.speechManager.startListening(preferences.language) { spoken ->
+            viewModel.speechManager.startListening(preferences.aiResponseLanguage) { spoken ->
                 commandInput = spoken
                 viewModel.executeNaturalCommand(spoken)
             }
@@ -145,15 +151,15 @@ fun MobileControlScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "মোবাইল কন্ট্রোল ও কমান্ড",
-            subtitle = preferences.controlMode.labelBn,
+            title = strings.mobileControlTitle,
+            subtitle = preferences.controlMode.label(lang),
             onBack = onBack,
             actions = {
                 IconButton(
                     onClick = { onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE) },
                     modifier = Modifier.testTag("mobile_open_screen_intel")
                 ) {
-                    Icon(Icons.Filled.Visibility, contentDescription = "Screen Intelligence")
+                    Icon(Icons.Filled.Visibility, contentDescription = strings.tileScreenControl)
                 }
             }
         )
@@ -169,7 +175,7 @@ fun MobileControlScreen(
             item {
                 FuturisticCard(accentBorder = true) {
                     Text(
-                        text = "কন্ট্রোল মোড নির্বাচন করুন",
+                        text = ext.mobileModeTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -179,7 +185,7 @@ fun MobileControlScreen(
                             FilterChip(
                                 selected = preferences.controlMode == mode,
                                 onClick = { viewModel.setControlMode(mode) },
-                                label = { Text(if (mode == ControlMode.BASIC) "Basic Mode" else "Advanced Mode") },
+                                label = { Text(mode.label(lang)) },
                                 modifier = Modifier.testTag("mobile_mode_${mode.id}")
                             )
                         }
@@ -187,9 +193,17 @@ fun MobileControlScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (preferences.controlMode == ControlMode.BASIC) {
-                            "Basic Mode: নিরাপদভাবে অ্যাপ, সেটিংস, ক্যামেরা, কল ও হোয়াটসঅ্যাপ খোলে।"
+                            when (lang) {
+                                AppLanguage.BENGALI -> "Basic Mode: নিরাপদভাবে অ্যাপ, সেটিংস, ক্যামেরা, কল ও হোয়াটসঅ্যাপ খোলে।"
+                                AppLanguage.ENGLISH -> "Basic Mode: Safely launches apps, settings, camera, calls, and WhatsApp."
+                                AppLanguage.ARABIC -> "الوضع الأساسي: يفتح التطبيقات والإعدادات والكاميرا والمكالمات بأمان."
+                            }
                         } else {
-                            "Advanced Mode: Basic + অনুমোদিত স্ক্রিন বিশ্লেষণ ও অ্যাক্সেসিবিলিটি সহায়ক অ্যাকশন।"
+                            when (lang) {
+                                AppLanguage.BENGALI -> "Advanced Mode: Basic + অনুমোদিত স্ক্রিন বিশ্লেষণ ও অ্যাক্সেসিবিলিটি সহায়ক অ্যাকশন।"
+                                AppLanguage.ENGLISH -> "Advanced Mode: Basic + consented screen vision & assistive accessibility actions."
+                                AppLanguage.ARABIC -> "الوضع المتقدم: تحليل الشاشة بموافقتك وإجراءات إمكانية الوصول المساعدة."
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -197,11 +211,15 @@ fun MobileControlScreen(
                 }
             }
 
-            // Natural Bengali Command Router Input
+            // Natural Command Router Input
             item {
                 FuturisticCard {
                     Text(
-                        text = "বাংলা ভয়েস/টেক্সট কমান্ড দিন",
+                        text = when (lang) {
+                            AppLanguage.BENGALI -> "ভয়েস বা টেক্সট কমান্ড দিন"
+                            AppLanguage.ENGLISH -> "Run Voice or Text Command"
+                            AppLanguage.ARABIC -> "نفّذ أمرًا صوتيًا أو نصيًا"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -213,7 +231,7 @@ fun MobileControlScreen(
                         OutlinedTextField(
                             value = commandInput,
                             onValueChange = { commandInput = it },
-                            placeholder = { Text("যেমন: হোয়াটসঅ্যাপ খোলো / আব্বুকে কল দাও") },
+                            placeholder = { Text(strings.askAriyaHint) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -230,7 +248,7 @@ fun MobileControlScreen(
                                         Manifest.permission.RECORD_AUDIO
                                     ) == PackageManager.PERMISSION_GRANTED
                                     if (granted) {
-                                        viewModel.speechManager.startListening(preferences.language) { spoken ->
+                                        viewModel.speechManager.startListening(preferences.aiResponseLanguage) { spoken ->
                                             commandInput = spoken
                                             viewModel.executeNaturalCommand(spoken)
                                         }
@@ -245,7 +263,7 @@ fun MobileControlScreen(
                         ) {
                             Icon(
                                 imageVector = if (isListening) Icons.Filled.Stop else Icons.Filled.Mic,
-                                contentDescription = "Voice Command",
+                                contentDescription = strings.speakNow,
                                 tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                             )
                         }
@@ -259,20 +277,33 @@ fun MobileControlScreen(
                             if (isProcessing) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp))
                             } else {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Run Command")
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.runAction)
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val samples = listOf(
-                            "হোয়াটসঅ্যাপ খোলো",
-                            "ওয়াইফাই সেটিংস খোলো",
-                            "আব্বুকে কল দাও",
-                            "রহিমকে হোয়াটসঅ্যাপে মেসেজ লিখো আমি আসছি",
-                            "স্ক্রিনে কী আছে বলো"
-                        )
+                        val samples = when (lang) {
+                            AppLanguage.BENGALI -> listOf(
+                                "হোয়াটসঅ্যাপ খোলো",
+                                "ফেসবুক খোলো",
+                                "ওয়াইফাই সেটিংস খোলো",
+                                "স্ক্রিনে কী আছে বলো"
+                            )
+                            AppLanguage.ENGLISH -> listOf(
+                                "Open WhatsApp",
+                                "Open Facebook",
+                                "Open WiFi settings",
+                                "Analyze screen"
+                            )
+                            AppLanguage.ARABIC -> listOf(
+                                "افتح واتساب",
+                                "افتح فيسبوك",
+                                "افتح إعدادات واي فاي",
+                                "اشرح الشاشة"
+                            )
+                        }
                         items(samples) { sample ->
                             AssistChip(
                                 onClick = {
@@ -306,37 +337,37 @@ fun MobileControlScreen(
                             when (notice.suggestedAction) {
                                 SuggestedActionType.SWITCH_TO_ADVANCED_MODE -> {
                                     Button(onClick = { viewModel.setControlMode(ControlMode.ADVANCED) }) {
-                                        Text("Advanced Mode চালু")
+                                        Text(ControlMode.ADVANCED.label(lang))
                                     }
                                 }
                                 SuggestedActionType.OPEN_SCREEN_INTELLIGENCE -> {
                                     Button(onClick = { onNavigate(AriyaRoutes.SCREEN_INTELLIGENCE) }) {
-                                        Text("স্ক্রিন ইন্টেলিজেন্স")
+                                        Text(strings.tileScreenControl)
                                     }
                                 }
                                 SuggestedActionType.OPEN_ACCESSIBILITY_SETTINGS -> {
                                     Button(onClick = { viewModel.openSystemSetting("accessibility") }) {
-                                        Text("অ্যাক্সেসিবিলিটি সেটিংস")
+                                        Text(ext.screenAccessibilityOpenBtn)
                                     }
                                 }
                                 else -> {
                                     Button(onClick = { onNavigate(AriyaRoutes.PERMISSIONS_DASHBOARD) }) {
-                                        Text("পারমিশন ড্যাশবোর্ড")
+                                        Text(strings.voiceGoToPermissions)
                                     }
                                 }
                             }
                             TextButton(onClick = { viewModel.dismissBlockedNotice() }) {
-                                Text("বন্ধ করুন")
+                                Text(strings.close)
                             }
                         }
                     }
                 }
             }
 
-            // Quick OS & App Shortcuts
+            // Quick OS & Social App Shortcuts
             item {
                 FuturisticCard {
-                    Text("দ্রুত সিস্টেম ও অ্যাপ শর্টকাট", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(ext.mobileQuickSettingsTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
@@ -347,17 +378,24 @@ fun MobileControlScreen(
                             }
                         }
                         item {
+                            OutlinedButton(onClick = { viewModel.openShortcutApp("facebook") }) {
+                                Icon(Icons.Filled.Public, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Facebook")
+                            }
+                        }
+                        item {
+                            OutlinedButton(onClick = { viewModel.openShortcutApp("instagram") }) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Instagram")
+                            }
+                        }
+                        item {
                             OutlinedButton(onClick = { viewModel.openShortcutApp("youtube") }) {
                                 Icon(Icons.Filled.Apps, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("YouTube")
-                            }
-                        }
-                        item {
-                            OutlinedButton(onClick = { viewModel.openShortcutApp("camera") }) {
-                                Icon(Icons.Filled.CameraAlt, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Camera")
                             }
                         }
                         item {
@@ -368,24 +406,17 @@ fun MobileControlScreen(
                             }
                         }
                         item {
-                            OutlinedButton(onClick = { viewModel.openShortcutApp("contacts") }) {
-                                Icon(Icons.Filled.Contacts, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Contacts")
-                            }
-                        }
-                        item {
                             OutlinedButton(onClick = { viewModel.openSystemSetting("wifi") }) {
                                 Icon(Icons.Filled.Settings, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Wi-Fi Settings")
+                                Text("Wi-Fi")
                             }
                         }
                         item {
                             OutlinedButton(onClick = { viewModel.openSystemSetting("main") }) {
                                 Icon(Icons.Filled.Settings, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Settings")
+                                Text(strings.navSettings)
                             }
                         }
                     }
@@ -395,9 +426,9 @@ fun MobileControlScreen(
             // Call Assistant Section
             item {
                 FuturisticCard {
-                    Text("কল অ্যাসিস্ট্যান্ট (কনফার্মেশনসহ)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(ext.mobileContactsTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "কখনোই গোপনে কল করা হবে না — প্রতিটি কলের আগে নাম ও নম্বর দেখে নিশ্চিত করতে হবে।",
+                        text = ext.mobileSmsEmailNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -410,7 +441,15 @@ fun MobileControlScreen(
                                 viewModel.searchContacts(it)
                             }
                         },
-                        label = { Text("নাম বা ফোন নম্বর লিখুন (যেমন: আব্বু বা 017...)") },
+                        label = {
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BENGALI -> "নাম বা ফোন নম্বর লিখুন"
+                                    AppLanguage.ENGLISH -> "Contact name or phone number"
+                                    AppLanguage.ARABIC -> "اسم جهة الاتصال أو الرقم"
+                                }
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -432,7 +471,7 @@ fun MobileControlScreen(
                         ) {
                             Icon(Icons.Filled.Contacts, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("কন্টাক্ট বাছুন")
+                            Text(ext.mobileContactsPermissionBtn)
                         }
                         Button(
                             onClick = {
@@ -446,7 +485,7 @@ fun MobileControlScreen(
                         ) {
                             Icon(Icons.Filled.Call, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("কল প্রস্তুত করুন")
+                            Text(strings.confirm)
                         }
                     }
 
@@ -471,17 +510,20 @@ fun MobileControlScreen(
             // WhatsApp Assistant Section
             item {
                 FuturisticCard {
-                    Text("হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = "মেসেজ প্রস্তুত করে হোয়াটসঅ্যাপে খোলা হবে — পাঠানোর আগে আপনিই চূড়ান্ত অনুমোদন দেবেন।",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("WhatsApp", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = waRecipientInput,
                         onValueChange = { waRecipientInput = it },
-                        label = { Text("প্রাপকের নাম বা দেশ কোডসহ নম্বর (+880...)") },
+                        label = {
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BENGALI -> "প্রাপকের নাম বা নম্বর (+880...)"
+                                    AppLanguage.ENGLISH -> "Recipient name or number (+1 / +880...)"
+                                    AppLanguage.ARABIC -> "اسم المستلم أو الرقم"
+                                }
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -489,7 +531,15 @@ fun MobileControlScreen(
                     OutlinedTextField(
                         value = waMessageInput,
                         onValueChange = { waMessageInput = it },
-                        label = { Text("বার্তা লিখুন") },
+                        label = {
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BENGALI -> "বার্তা লিখুন"
+                                    AppLanguage.ENGLISH -> "Message text"
+                                    AppLanguage.ARABIC -> "نص الرسالة"
+                                }
+                            )
+                        },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -511,7 +561,7 @@ fun MobileControlScreen(
                     ) {
                         Icon(Icons.Filled.Chat, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("হোয়াটসঅ্যাপে মেসেজ প্রস্তুত করুন")
+                        Text(ext.workflowPrepareAppBtn)
                     }
                 }
             }
@@ -524,13 +574,13 @@ fun MobileControlScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("ইনস্টল করা অ্যাপস (${installedApps.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { viewModel.refreshInstalledApps() }) { Text("রিফ্রেশ") }
+                        Text("${ext.mobileInstalledAppsTitle} (${installedApps.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { viewModel.refreshInstalledApps() }) { Text(strings.retry) }
                     }
                     OutlinedTextField(
                         value = appFilterQuery,
                         onValueChange = { appFilterQuery = it },
-                        label = { Text("অ্যাপ খুঁজুন...") },
+                        label = { Text(ext.mobileAppSearchHint) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -552,7 +602,7 @@ fun MobileControlScreen(
                             Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(app.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Text("খুলুন →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                        Text("${strings.open} →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
             }
@@ -563,7 +613,7 @@ fun MobileControlScreen(
         is PendingActionConfirmation.CallConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissConfirmation() },
-                title = { Text("কল নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(confirm.summaryBn)
@@ -571,7 +621,7 @@ fun MobileControlScreen(
                             Text("${it.name} • ${it.phoneNumber}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                         }
                         OutlinedButton(onClick = { contactPickerLauncher.launch(null) }) {
-                            Text("কন্টাক্ট থেকে বদলান")
+                            Text(ext.mobileContactsPermissionBtn)
                         }
                     }
                 },
@@ -585,15 +635,15 @@ fun MobileControlScreen(
                                 callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
                             }
                         }
-                    ) { Text("কল করুন") }
+                    ) { Text(strings.confirm) }
                 },
                 dismissButton = {
                     Row {
                         TextButton(onClick = { viewModel.confirmPendingAction(useDirectCall = false) }) {
-                            Text("ডায়ালার")
+                            Text("Dialer")
                         }
                         TextButton(onClick = { viewModel.dismissConfirmation() }) {
-                            Text("বাতিল")
+                            Text(strings.cancel)
                         }
                     }
                 }
@@ -602,18 +652,18 @@ fun MobileControlScreen(
         is PendingActionConfirmation.WhatsAppConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissConfirmation() },
-                title = { Text("হোয়াটসঅ্যাপ নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("প্রাপক: ${confirm.candidate?.name ?: confirm.targetQuery.ifBlank { "হোয়াটসঅ্যাপে বাছবেন" }}")
-                        Text("বার্তা: \"${confirm.messageBody}\"")
+                        Text("${confirm.candidate?.name ?: confirm.targetQuery}")
+                        Text("\"${confirm.messageBody}\"")
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingAction() }) { Text("হোয়াটসঅ্যাপ খুলুন") }
+                    Button(onClick = { viewModel.confirmPendingAction() }) { Text(strings.open) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissConfirmation() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissConfirmation() }) { Text(strings.cancel) }
                 }
             )
         }

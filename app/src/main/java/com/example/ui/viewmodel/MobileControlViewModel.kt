@@ -8,6 +8,7 @@ import com.example.di.AppContainer
 import com.example.domain.CommandExecutionOutcome
 import com.example.domain.PendingActionConfirmation
 import com.example.domain.SuggestedActionType
+import com.example.model.AppLanguage
 import com.example.model.AriyaCommandIntent
 import com.example.model.ContactCandidate
 import com.example.model.ControlMode
@@ -61,6 +62,12 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
         refreshInstalledApps()
     }
 
+    private fun loc(lang: AppLanguage, bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
     fun refreshInstalledApps() {
         viewModelScope.launch {
             val apps = withContext(Dispatchers.IO) {
@@ -72,9 +79,15 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
 
     fun setControlMode(mode: ControlMode) {
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
             container.preferencesRepository.setControlMode(mode)
             _blockedNotice.value = null
-            _statusMessage.value = "মোড পরিবর্তন করা হয়েছে: ${mode.labelBn}"
+            _statusMessage.value = loc(
+                lang,
+                "মোড পরিবর্তন করা হয়েছে: ${mode.label(lang)}",
+                "Control Mode switched to: ${mode.label(lang)}",
+                "تم التبديل إلى: ${mode.label(lang)}"
+            )
         }
     }
 
@@ -87,6 +100,7 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
             _blockedNotice.value = null
             _statusMessage.value = null
             val prefs = container.preferencesRepository.preferences.first()
+            val lang = prefs.language
             try {
                 when (val outcome = container.commandCoordinator.processCommand(text, prefs)) {
                     is CommandExecutionOutcome.Executed -> {
@@ -94,7 +108,7 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
                         _statusMessage.value = outcome.messageBn
                         speechManager.speak(
                             outcome.messageBn,
-                            prefs.language,
+                            prefs.aiResponseLanguage,
                             prefs.voicePersona,
                             prefs.voiceSpeedMultiplier,
                             prefs.voicePitchMultiplier
@@ -117,12 +131,17 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
                     }
                     is CommandExecutionOutcome.ScreenVisionReady -> {
                         _lastIntent.value = outcome.intent
-                        _statusMessage.value = "স্ক্রিন বিশ্লেষণ খুলছি..."
+                        _statusMessage.value = loc(lang, "স্ক্রিন বিশ্লেষণ খুলছি...", "Opening Screen Control...", "جارٍ فتح تحليل الشاشة...")
                         _pendingRoute.value = com.example.ui.navigation.AriyaRoutes.SCREEN_INTELLIGENCE
                     }
                     is CommandExecutionOutcome.ChatRequired -> {
                         _lastIntent.value = outcome.intent
-                        _statusMessage.value = "এটি সাধারণ প্রশ্ন — চ্যাট AI বা ভয়েস AI-তে উত্তর পাবেন।"
+                        _statusMessage.value = loc(
+                            lang,
+                            "এটি সাধারণ প্রশ্ন — চ্যাট AI বা ভয়েস AI-তে উত্তর পাবেন।",
+                            "This is a conversational question — ask it in Chat AI or Voice AI.",
+                            "هذا سؤال عام — يمكنك طرحه في الدردشة أو الصوت."
+                        )
                     }
                 }
             } finally {
@@ -132,18 +151,31 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
     }
 
     fun launchInstalledApp(app: InstalledAppEntry) {
-        val ok = actionEngine.launchPackage(app.packageName)
-        _statusMessage.value = if (ok) "${app.label} চালু করা হয়েছে।" else "${app.label} খোলা যায়নি।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val ok = actionEngine.launchPackage(app.packageName)
+            _statusMessage.value = if (ok) {
+                loc(lang, "${app.label} চালু করা হয়েছে।", "Opened ${app.label}.", "تم فتح ${app.label}.")
+            } else {
+                loc(lang, "${app.label} খোলা যায়নি।", "Could not open ${app.label}.", "تعذر فتح ${app.label}.")
+            }
+        }
     }
 
     fun openShortcutApp(query: String) {
-        val (_, msg) = actionEngine.openAppByQuery(query)
-        _statusMessage.value = msg
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val (_, msg) = actionEngine.openAppByQuery(query, lang)
+            _statusMessage.value = msg
+        }
     }
 
     fun openSystemSetting(key: String) {
-        val (_, msg) = actionEngine.openSystemSettings(key)
-        _statusMessage.value = msg
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val (_, msg) = actionEngine.openSystemSettings(key, lang)
+            _statusMessage.value = msg
+        }
     }
 
     fun searchContacts(query: String) {
@@ -157,6 +189,7 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
 
     fun selectContactFromUri(uri: Uri) {
         viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
             val picked = withContext(Dispatchers.IO) {
                 actionEngine.readPickedContact(uri)
             }
@@ -166,12 +199,12 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
                 _pendingConfirmation.value = when (current) {
                     is PendingActionConfirmation.CallConfirmation -> current.copy(
                         candidate = picked,
-                        summaryBn = "${picked.name} (${picked.phoneNumber})-কে কল করতে চান?"
+                        summaryBn = "${picked.name} (${picked.phoneNumber})"
                     )
                     is PendingActionConfirmation.WhatsAppConfirmation -> current.copy(candidate = picked)
                     else -> current
                 }
-                _statusMessage.value = "নির্বাচিত: ${picked.name} (${picked.phoneNumber})"
+                _statusMessage.value = "${picked.name} (${picked.phoneNumber})"
             }
         }
     }
@@ -181,38 +214,57 @@ class MobileControlViewModel(private val container: AppContainer) : ViewModel() 
     }
 
     fun requestCallConfirmation(candidate: ContactCandidate?, rawTarget: String) {
-        val cleanTarget = rawTarget.trim()
-        val chosen = candidate ?: cleanTarget.takeIf { it.isNotBlank() }?.let {
-            ContactCandidate(name = it, phoneNumber = it)
-        }
-        _pendingConfirmation.value = PendingActionConfirmation.CallConfirmation(
-            candidate = chosen,
-            rawTarget = cleanTarget,
-            summaryBn = if (chosen != null) {
-                "${chosen.name} (${chosen.phoneNumber})-কে কল করতে চান?"
-            } else {
-                "কল করার জন্য একজন কন্টাক্ট বা নম্বর দিন।"
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val cleanTarget = rawTarget.trim()
+            val chosen = candidate ?: cleanTarget.takeIf { it.isNotBlank() }?.let {
+                ContactCandidate(name = it, phoneNumber = it)
             }
-        )
+            _pendingConfirmation.value = PendingActionConfirmation.CallConfirmation(
+                candidate = chosen,
+                rawTarget = cleanTarget,
+                summaryBn = if (chosen != null) {
+                    loc(
+                        lang,
+                        "${chosen.name} (${chosen.phoneNumber})-কে কল করতে চান?",
+                        "Call ${chosen.name} (${chosen.phoneNumber})?",
+                        "هل تريد الاتصال بـ ${chosen.name} (${chosen.phoneNumber})؟"
+                    )
+                } else {
+                    loc(
+                        lang,
+                        "কল করার জন্য একজন কন্টাক্ট বা নম্বর দিন।",
+                        "Select a contact or enter a phone number.",
+                        "اختر جهة اتصال أو أدخل رقم هاتف."
+                    )
+                }
+            )
+        }
     }
 
     fun requestWhatsAppConfirmation(candidate: ContactCandidate?, recipientLabel: String, message: String) {
-        if (message.isBlank()) {
-            _statusMessage.value = "পাঠানোর জন্য মেসেজ লিখুন।"
-            return
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            if (message.isBlank()) {
+                _statusMessage.value = loc(lang, "পাঠানোর জন্য মেসেজ লিখুন।", "Enter a message first.", "أدخل نص الرسالة أولاً.")
+                return@launch
+            }
+            _pendingConfirmation.value = PendingActionConfirmation.WhatsAppConfirmation(
+                candidate = candidate,
+                targetQuery = recipientLabel.trim(),
+                messageBody = message.trim()
+            )
         }
-        _pendingConfirmation.value = PendingActionConfirmation.WhatsAppConfirmation(
-            candidate = candidate,
-            targetQuery = recipientLabel.trim(),
-            messageBody = message.trim()
-        )
     }
 
     fun confirmPendingAction(useDirectCall: Boolean = true) {
         val pending = _pendingConfirmation.value ?: return
         _pendingConfirmation.value = null
-        val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall)
-        _statusMessage.value = msg
+        viewModelScope.launch {
+            val lang = container.preferencesRepository.preferences.first().language
+            val (_, msg) = container.commandCoordinator.executeConfirmedAction(pending, useDirectCall, lang)
+            _statusMessage.value = msg
+        }
     }
 
     fun dismissConfirmation() {

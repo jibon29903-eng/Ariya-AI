@@ -495,9 +495,11 @@ fun AriyaTopBar(
 fun ModuleDisabledCard(
     moduleTitle: String,
     onOpenPlugins: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    language: com.example.model.AppLanguage = com.example.model.AppLanguage.BENGALI
 ) {
     val gold = AriyaTheme.colors.goldLight
+    val strings = com.example.domain.LocalizedStrings.forLanguage(language)
     FuturisticCard(
         modifier = modifier.fillMaxWidth(),
         accentBorder = true
@@ -514,13 +516,13 @@ fun ModuleDisabledCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "$moduleTitle বন্ধ আছে",
+                    text = "$moduleTitle — ${strings.pluginDisabledTitle}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "প্লাগইন ম্যানেজার থেকে এই মডিউলটি আবার চালু করুন।",
+                    text = strings.pluginDisabledDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -536,7 +538,7 @@ fun ModuleDisabledCard(
                 .height(48.dp)
                 .testTag("open_plugin_manager_button")
         ) {
-            Text("প্লাগইন স্টোর খুলুন")
+            Text(strings.pluginGoToManager)
         }
     }
 }
@@ -596,3 +598,30 @@ fun VoiceWaveformVisualizer(
         }
     }
 }
+
+@Composable
+fun StatusBadge(
+    text: String,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val extended = AriyaTheme.colors
+    val tint = if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (active) MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+    val border = if (active) MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f) else extended.glassBorder
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = tint
+        )
+    }
+}
+

@@ -92,14 +92,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         activeGenerationJob?.cancel()
         activeGenerationJob = viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()
-            val language = overrideLanguage ?: prefs.language
+            val uiLanguage = prefs.language
+            val aiLanguage = overrideLanguage ?: prefs.aiResponseLanguage
             val module = _activeModule.value
 
             val sessionId = _activeSessionId.value ?: run {
                 val createdId = container.chatRepository.createSession(
                     title = prompt.take(40),
                     moduleId = module.id,
-                    languageCode = language.code
+                    languageCode = aiLanguage.code
                 )
                 _activeSessionId.value = createdId
                 createdId
@@ -128,9 +129,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     userMessage = prompt,
                     historyMessages = previousHistory,
                     moduleId = module,
-                    language = language,
+                    language = aiLanguage,
                     memories = memories,
-                    userName = prefs.userName,
+                    userName = prefs.displayUserName(aiLanguage),
                     modelProfile = prefs.aiModelProfile
                 ).collect { event ->
                     when (event) {
@@ -152,14 +153,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     _streamState.value = ChatStreamState.Idle
                 } else {
                     _streamState.value = ChatStreamState.Error(
-                        message = "Model returned an empty response.",
+                        message = when (uiLanguage) {
+                            AppLanguage.BENGALI -> "মডেল থেকে কোনো উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।"
+                            AppLanguage.ENGLISH -> "Model returned an empty response. Please try again."
+                            AppLanguage.ARABIC -> "لم يرسل النموذج ردًا. يرجى المحاولة مرة أخرى."
+                        },
                         failedPrompt = prompt
                     )
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Chat generation timed out", e)
                 _streamState.value = ChatStreamState.Error(
-                    message = when (language) {
+                    message = when (uiLanguage) {
                         AppLanguage.BENGALI -> "উত্তর আসতে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
                         AppLanguage.ARABIC -> "انتهت مهلة الاتصال. يرجى المحاولة مرة أخرى."
                         AppLanguage.ENGLISH -> "Response timed out. Please try again."
@@ -170,7 +175,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Chat generation failed", e)
-                val friendly = container.ariyaBrain.formatUserFriendlyError(e, language)
+                val friendly = container.ariyaBrain.formatUserFriendlyError(e, uiLanguage)
                 _streamState.value = ChatStreamState.Error(
                     message = friendly,
                     failedPrompt = prompt

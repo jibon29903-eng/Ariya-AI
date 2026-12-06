@@ -18,6 +18,7 @@ import com.example.model.VoicePersona
 import com.example.service.AriyaAccessibilityService
 import com.example.service.AriyaFloatingBubbleService
 import com.example.service.AriyaScreenCaptureService
+import com.example.service.AriyaWakeWordService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -84,6 +85,26 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch { container.preferencesRepository.setLanguage(language) }
+    }
+
+    fun setAiResponseLanguage(language: AppLanguage) {
+        viewModelScope.launch { container.preferencesRepository.setAiResponseLanguage(language) }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setWakeWordEnabled(enabled)
+            if (enabled) {
+                AriyaWakeWordService.start(container.appContext)
+            } else {
+                AriyaWakeWordService.stop(container.appContext)
+            }
+            container.securityLogRepository.log(
+                category = "PERMISSION",
+                titleBn = if (enabled) "Wake Word Enabled" else "Wake Word Stopped",
+                detailBn = if (enabled) "Hello ARIYA foreground listener started." else "Hello ARIYA listener stopped."
+            )
+        }
     }
 
     fun setVoicePersona(persona: VoicePersona) {
@@ -166,16 +187,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun emergencyStopAll() {
         AriyaScreenCaptureService.stopSharing(container.appContext)
         AriyaFloatingBubbleService.stop(container.appContext)
+        AriyaWakeWordService.stop(container.appContext)
         AriyaAccessibilityService.triggerEmergencyStop()
         container.speechManager.interruptAll()
         viewModelScope.launch {
             container.preferencesRepository.setFeatureToggle("accessibility", false)
             container.preferencesRepository.setFloatingBubbleEnabled(false)
+            container.preferencesRepository.setWakeWordEnabled(false)
             container.preferencesRepository.setControlMode(ControlMode.BASIC)
             container.securityLogRepository.log(
                 category = "LOCK",
-                titleBn = "জরুরি স্টপ কার্যকর",
-                detailBn = "স্ক্রিন শেয়ার, ভয়েস, ফ্লোটিং বাবল ও অ্যাক্সেসিবিলিটি বন্ধ করা হয়েছে।"
+                titleBn = "Emergency Stop Activated",
+                detailBn = "Screen share, voice, wake word, floating bubble & accessibility stopped."
             )
         }
     }

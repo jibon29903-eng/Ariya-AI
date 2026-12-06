@@ -23,6 +23,7 @@ private val Context.ariyaDataStore: DataStore<Preferences> by preferencesDataSto
 data class UserPreferences(
     val userName: String = "বন্ধু",
     val language: AppLanguage = AppLanguage.BENGALI,
+    val aiResponseLanguage: AppLanguage = AppLanguage.BENGALI,
     val voicePersona: VoicePersona = VoicePersona.MAYA,
     val themeMode: AppThemeMode = AppThemeMode.FUTURISTIC_NAVY,
     val controlMode: ControlMode = ControlMode.BASIC,
@@ -30,6 +31,8 @@ data class UserPreferences(
     val voiceSpeedMultiplier: Float = 1.0f,
     val voicePitchMultiplier: Float = 1.0f,
     val continuousVoiceMode: Boolean = false,
+    val wakeWordEnabled: Boolean = false,
+    val wakeWordFeatureEnabled: Boolean = true,
     val floatingBubbleEnabled: Boolean = false,
     val appLockEnabled: Boolean = false,
     val memoryEnabled: Boolean = true,
@@ -47,12 +50,25 @@ data class UserPreferences(
     val screenShareFeatureEnabled: Boolean = true,
     val accessibilityFeatureEnabled: Boolean = false,
     val overlayFeatureEnabled: Boolean = true
-)
+) {
+    fun displayUserName(uiLanguage: AppLanguage = language): String {
+        val clean = userName.trim()
+        if (clean.isBlank() || clean == "বন্ধু" || clean == "Friend" || clean == "صديقي") {
+            return when (uiLanguage) {
+                AppLanguage.BENGALI -> "বন্ধু"
+                AppLanguage.ENGLISH -> "Friend"
+                AppLanguage.ARABIC -> "صديقي"
+            }
+        }
+        return clean
+    }
+}
 
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val USER_NAME = stringPreferencesKey("user_name")
         val LANGUAGE = stringPreferencesKey("language_code")
+        val AI_RESPONSE_LANGUAGE = stringPreferencesKey("ai_response_language_code")
         val VOICE_PERSONA = stringPreferencesKey("voice_persona_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CONTROL_MODE = stringPreferencesKey("control_mode")
@@ -60,6 +76,8 @@ class UserPreferencesRepository(private val context: Context) {
         val VOICE_SPEED = floatPreferencesKey("voice_speed_multiplier")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch_multiplier")
         val CONTINUOUS_VOICE = booleanPreferencesKey("continuous_voice_mode")
+        val WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
+        val WAKE_WORD_FEATURE = booleanPreferencesKey("feature_wake_word_enabled")
         val FLOATING_BUBBLE = booleanPreferencesKey("floating_bubble_enabled")
         val APP_LOCK = booleanPreferencesKey("app_lock_enabled")
         val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
@@ -80,9 +98,12 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val preferences: Flow<UserPreferences> = context.ariyaDataStore.data.map { prefs ->
+        val uiLang = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: AppLanguage.BENGALI.code)
+        val aiLang = prefs[Keys.AI_RESPONSE_LANGUAGE]?.let { AppLanguage.fromCode(it) } ?: uiLang
         UserPreferences(
             userName = prefs[Keys.USER_NAME] ?: "বন্ধু",
-            language = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: AppLanguage.BENGALI.code),
+            language = uiLang,
+            aiResponseLanguage = aiLang,
             voicePersona = VoicePersona.fromId(prefs[Keys.VOICE_PERSONA] ?: VoicePersona.MAYA.id),
             themeMode = AppThemeMode.fromId(prefs[Keys.THEME_MODE] ?: AppThemeMode.FUTURISTIC_NAVY.id),
             controlMode = ControlMode.fromId(prefs[Keys.CONTROL_MODE] ?: ControlMode.BASIC.id),
@@ -90,6 +111,8 @@ class UserPreferencesRepository(private val context: Context) {
             voiceSpeedMultiplier = (prefs[Keys.VOICE_SPEED] ?: 1.0f).coerceIn(0.6f, 1.5f),
             voicePitchMultiplier = (prefs[Keys.VOICE_PITCH] ?: 1.0f).coerceIn(0.7f, 1.4f),
             continuousVoiceMode = prefs[Keys.CONTINUOUS_VOICE] ?: false,
+            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+            wakeWordFeatureEnabled = prefs[Keys.WAKE_WORD_FEATURE] ?: true,
             floatingBubbleEnabled = prefs[Keys.FLOATING_BUBBLE] ?: false,
             appLockEnabled = prefs[Keys.APP_LOCK] ?: false,
             memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
@@ -118,6 +141,10 @@ class UserPreferencesRepository(private val context: Context) {
         context.ariyaDataStore.edit { it[Keys.LANGUAGE] = language.code }
     }
 
+    suspend fun setAiResponseLanguage(language: AppLanguage) {
+        context.ariyaDataStore.edit { it[Keys.AI_RESPONSE_LANGUAGE] = language.code }
+    }
+
     suspend fun setVoicePersona(persona: VoicePersona) {
         context.ariyaDataStore.edit { it[Keys.VOICE_PERSONA] = persona.id }
     }
@@ -143,6 +170,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setContinuousVoiceMode(enabled: Boolean) {
         context.ariyaDataStore.edit { it[Keys.CONTINUOUS_VOICE] = enabled }
+    }
+
+    suspend fun setWakeWordEnabled(enabled: Boolean) {
+        context.ariyaDataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
     }
 
     suspend fun setFloatingBubbleEnabled(enabled: Boolean) {
@@ -173,6 +204,7 @@ class UserPreferencesRepository(private val context: Context) {
         context.ariyaDataStore.edit { prefs ->
             when (featureKey) {
                 "mic" -> prefs[Keys.MIC_FEATURE] = enabled
+                "wake_word" -> prefs[Keys.WAKE_WORD_FEATURE] = enabled
                 "camera" -> prefs[Keys.CAMERA_FEATURE] = enabled
                 "contacts" -> prefs[Keys.CONTACTS_FEATURE] = enabled
                 "phone" -> prefs[Keys.PHONE_FEATURE] = enabled

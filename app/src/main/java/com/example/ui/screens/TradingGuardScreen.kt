@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,6 +41,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
+import com.example.model.AppLanguage
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
@@ -54,10 +56,14 @@ import java.util.Locale
 
 @Composable
 fun TradingGuardScreen(
+    preferences: UserPreferences,
     viewModel: TradingGuardViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     var selectedMarket by remember { mutableStateOf("REAL") }
@@ -69,6 +75,12 @@ fun TradingGuardScreen(
 
     var limitInput by remember(state.dailyLossLimit) { mutableStateOf(state.dailyLossLimit.toInt().toString()) }
 
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -76,8 +88,8 @@ fun TradingGuardScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "Trading Guard (শিক্ষামূলক)",
-            subtitle = "Quotex Real Market • Strict Mode",
+            title = strings.tradingGuardTitle,
+            subtitle = "Quotex Real Market • ${ext.tradingStrictModeLabel}",
             onBack = onBack
         )
 
@@ -88,7 +100,6 @@ fun TradingGuardScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Educational disclaimer
             item {
                 FuturisticCard(accentBorder = true) {
                     Row(
@@ -98,12 +109,16 @@ fun TradingGuardScreen(
                         Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                         Column {
                             Text(
-                                text = "শুধুমাত্র শিক্ষামূলক অনুশীলন ও রিস্ক ডিসিপ্লিন",
+                                text = ext.tradingBannerTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "এই মডিউল কোনো রিয়েল ট্রেড এক্সিকিউট করে না এবং কোনো ট্রেডিং অ্যাকাউন্টে সংযুক্ত হয় না।",
+                                text = loc(
+                                    "এই মডিউল কোনো রিয়েল ট্রেড এক্সিকিউট করে না এবং কোনো ট্রেডিং অ্যাকাউন্টে সংযুক্ত হয় না।",
+                                    "This module never executes real trades or connects to any broker account.",
+                                    "لا تنفذ هذه الوحدة أي صفقات حقيقية ولا تتصل بأي حساب تداول."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -112,14 +127,13 @@ fun TradingGuardScreen(
                 }
             }
 
-            // Daily status metrics
             item {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     FuturisticCard(modifier = Modifier.weight(1f)) {
-                        Text("আজকের এন্ট্রি", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(loc("আজকের এন্ট্রি", "Today's Entries", "سجلات اليوم"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${state.todayEntries.size} / ${state.maxEntriesPerDay}",
@@ -128,12 +142,12 @@ fun TradingGuardScreen(
                             color = if (state.isLockedByEntryCap) CrimsonError else MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = "বাকি: ${state.entriesRemaining}",
+                            text = "${loc("বাকি", "Left", "المتبقي")}: ${state.entriesRemaining}",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     FuturisticCard(modifier = Modifier.weight(1f)) {
-                        Text("দৈনিক লস সীমা", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(loc("দৈনিক লস সীমা", "Daily Loss Limit", "حد الخسارة اليومي"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = String.format(Locale.US, "$%.1f / $%.0f", state.todayLossTotal, state.dailyLossLimit),
@@ -163,17 +177,16 @@ fun TradingGuardScreen(
                                 color = AmberWarning,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = { viewModel.dismissMessage() }) { Text("OK") }
+                            TextButton(onClick = { viewModel.dismissMessage() }) { Text(strings.confirm) }
                         }
                     }
                 }
             }
 
-            // Risk controls & Strict mode settings
             item {
                 FuturisticCard {
                     Text(
-                        text = "ঝুঁকি নিয়ন্ত্রণ সেটিংস",
+                        text = loc("ঝুঁকি নিয়ন্ত্রণ সেটিংস", "Risk Discipline Controls", "ضوابط إدارة المخاطر"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -184,9 +197,9 @@ fun TradingGuardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Strict Mode (ডিফল্ট ON)", style = MaterialTheme.typography.titleSmall)
+                            Text(ext.tradingStrictModeLabel, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "সীমা পূর্ণ হলে নতুন অনুশীলন এন্ট্রি ব্লক করে",
+                                text = loc("সীমা পূর্ণ হলে নতুন অনুশীলন এন্ট্রি ব্লক করে", "Blocks new practice entries once daily limits are reached", "يمنع إضافة سجلات جديدة عند بلوغ الحد اليومي"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -211,9 +224,9 @@ fun TradingGuardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("OTC মার্কেট অনুশীলন অনুমতি", style = MaterialTheme.typography.titleSmall)
+                            Text(loc("OTC মার্কেট অনুশীলন অনুমতি", "Allow OTC Market Practice", "السماح بتدريب سوق OTC"), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "ডিফল্ট বন্ধ — শুধুমাত্র Quotex Real Market চালু থাকে",
+                                text = ext.tradingOtcWarning,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -258,18 +271,17 @@ fun TradingGuardScreen(
                             },
                             modifier = Modifier.height(50.dp)
                         ) {
-                            Text("আপডেট")
+                            Text(strings.save)
                         }
                     }
                 }
             }
 
-            // Practice entry logger
             item {
                 val locked = state.strictMode && (state.isLockedByEntryCap || state.isLockedByLossLimit)
                 FuturisticCard(accentBorder = !locked) {
                     Text(
-                        text = "অনুশীলন এন্ট্রি লগ করুন",
+                        text = ext.tradingLogEntryTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -282,13 +294,16 @@ fun TradingGuardScreen(
                         ) {
                             Icon(Icons.Filled.Lock, contentDescription = null, tint = CrimsonError)
                             Text(
-                                text = "Strict Mode লক সক্রিয়: আজকের জন্য অনুশীলন সম্পন্ন। অযথা ওভারট্রেডিং এড়িয়ে বিরতি নিন।",
+                                text = loc(
+                                    "Strict Mode লক সক্রিয়: আজকের জন্য অনুশীলন সম্পন্ন। অযথা ওভারট্রেডিং এড়িয়ে বিরতি নিন।",
+                                    "Strict Mode Lock Active: Daily cap reached. Step back and avoid overtrading.",
+                                    "قفل الوضع الصارم نشط: تم الوصول للحد اليومي. توقف الآن وتجنب التداول المفرط."
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CrimsonError
                             )
                         }
                     } else {
-                        // Market separation
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = selectedMarket == "REAL",
@@ -298,7 +313,7 @@ fun TradingGuardScreen(
                             FilterChip(
                                 selected = selectedMarket == "OTC",
                                 onClick = { selectedMarket = "OTC" },
-                                label = { Text("OTC (সতর্কতা সহ)") }
+                                label = { Text("OTC") }
                             )
                         }
 
@@ -310,8 +325,7 @@ fun TradingGuardScreen(
                             ) {
                                 Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = AmberWarning)
                                 Text(
-                                    text = if (state.otcEnabled) "OTC মার্কেটে অ্যালগরিদমিক ভোলাটিলিটি বেশি — সতর্ক থাকুন।"
-                                    else "OTC মার্কেট বন্ধ আছে। ব্যবহার করতে চাইলে উপরের সুইচ চালু করুন।",
+                                    text = ext.tradingOtcWarning,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = AmberWarning
                                 )
@@ -323,14 +337,14 @@ fun TradingGuardScreen(
                             OutlinedTextField(
                                 value = assetInput,
                                 onValueChange = { assetInput = it },
-                                label = { Text("অ্যাসেট (EUR/USD)") },
+                                label = { Text("Asset (EUR/USD)") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
                             OutlinedTextField(
                                 value = stakeInput,
                                 onValueChange = { stakeInput = it },
-                                label = { Text("স্টেক ($)") },
+                                label = { Text("Stake ($)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(0.7f)
@@ -360,7 +374,7 @@ fun TradingGuardScreen(
                         OutlinedTextField(
                             value = notesInput,
                             onValueChange = { notesInput = it },
-                            label = { Text("কেন এই এন্ট্রি নিলেন? (শিক্ষামূলক নোট)") },
+                            label = { Text(loc("শিক্ষামূলক নোট (ঐচ্ছিক)", "Study note (optional)", "ملاحظة تعليمية (اختياري)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -415,7 +429,7 @@ fun TradingGuardScreen(
 
             item {
                 Text(
-                    text = "আজকের অনুশীলন লগ (${state.todayEntries.size})",
+                    text = "${ext.tradingLogEntryTitle} (${state.todayEntries.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -448,7 +462,7 @@ fun TradingGuardScreen(
                             }
                         }
                         IconButton(onClick = { viewModel.deleteEntry(entry.id) }) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete entry")
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = strings.delete)
                         }
                     }
                 }

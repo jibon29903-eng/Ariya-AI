@@ -9,7 +9,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -64,7 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
 import com.example.domain.PendingActionConfirmation
+import com.example.model.AppLanguage
 import com.example.model.ControlMode
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
@@ -81,6 +82,10 @@ fun ScreenIntelligenceScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
+
     val isSharing by viewModel.isSharing.collectAsStateWithLifecycle()
     val latestScreenshot by viewModel.latestScreenshot.collectAsStateWithLifecycle()
     val captureError by viewModel.captureError.collectAsStateWithLifecycle()
@@ -136,8 +141,8 @@ fun ScreenIntelligenceScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AriyaTopBar(
-            title = "স্ক্রিন ইন্টেলিজেন্স",
-            subtitle = "MediaProjection ভিশন ও অ্যাক্সেসিবিলিটি সহায়তা",
+            title = strings.screenControlTitle,
+            subtitle = "MediaProjection & Accessibility",
             onBack = onBack
         )
 
@@ -148,7 +153,6 @@ fun ScreenIntelligenceScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Emergency Stop Always Accessible at Top
             item {
                 Button(
                     onClick = { viewModel.triggerEmergencyStop(context) },
@@ -160,22 +164,26 @@ fun ScreenIntelligenceScreen(
                 ) {
                     Icon(Icons.Filled.Emergency, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("জরুরি স্টপ (সব স্ক্রিন অ্যাকশন বন্ধ করুন)")
+                    Text(strings.emergencyStopLabel)
                 }
             }
 
             if (preferences.controlMode != ControlMode.ADVANCED) {
                 item {
                     FuturisticCard(accentBorder = true) {
-                        Text("Advanced Mode প্রয়োজন", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(ControlMode.ADVANCED.label(lang), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "স্ক্রিন বিশ্লেষণ ও অ্যাক্সেসিবিলিটি ব্যবহার করতে Advanced Mode চালু করুন। সবসময় আপনার স্পষ্ট অনুমোদন প্রদর্শিত হবে।",
+                            text = when (lang) {
+                                AppLanguage.BENGALI -> "স্ক্রিন বিশ্লেষণ ও অ্যাক্সেসিবিলিটি ব্যবহার করতে Advanced Mode চালু করুন। সবসময় আপনার স্পষ্ট অনুমোদন প্রদর্শিত হবে।"
+                                AppLanguage.ENGLISH -> "Enable Advanced Mode for consented screen vision and assistive accessibility actions."
+                                AppLanguage.ARABIC -> "قم بتفعيل الوضع المتقدم لرؤية الشاشة وإجراءات المساعدة بموافقتك."
+                            },
                             style = MaterialTheme.typography.bodySmall
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = { viewModel.enableAdvancedMode() }) {
-                            Text("Advanced Mode চালু করুন")
+                            Text(ControlMode.ADVANCED.label(lang))
                         }
                     }
                 }
@@ -195,46 +203,44 @@ fun ScreenIntelligenceScreen(
                                 contentDescription = null,
                                 tint = if (isSharing) EmeraldSuccess else MaterialTheme.colorScheme.secondary
                             )
-                            Text("স্ক্রিন ভিউ (MediaProjection)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(strings.screenControlTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         }
                         Text(
-                            text = if (isSharing) "শেয়ারিং চলছে" else "বন্ধ",
+                            text = if (isSharing) ext.screenShareActive else ext.screenShareInactive,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isSharing) EmeraldSuccess else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "স্ক্রিন শেয়ারিং কেবল আপনার স্পষ্ট সম্মতিতেই শুরু হয় এবং নোটিফিকেশন ও এখানে Stop বাটন সবসময় দৃশ্যমান থাকে।",
+                        text = when (lang) {
+                            AppLanguage.BENGALI -> "স্ক্রিন শেয়ারিং কেবল আপনার স্পষ্ট সম্মতিতেই শুরু হয় এবং নোটিফিকেশন ও এখানে Stop বাটন সবসময় দৃশ্যমান থাকে।"
+                            AppLanguage.ENGLISH -> "Screen sharing only runs with your explicit consent and always keeps a visible Stop notification."
+                            AppLanguage.ARABIC -> "تعمل مشاركة الشاشة فقط بموافقتك الصريحة مع وجود زر إيقاف واضح دائمًا."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                if (isSharing) {
-                                    viewModel.stopScreenSharing(context)
-                                } else {
-                                    launchScreenShareConsent()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isSharing) CrimsonError else MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("screen_share_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isSharing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isSharing) "শেয়ারিং বন্ধ করুন" else "স্ক্রিন শেয়ার শুরু")
-                        }
+                    Button(
+                        onClick = {
+                            if (isSharing) viewModel.stopScreenSharing(context) else launchScreenShareConsent()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isSharing) CrimsonError else MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("screen_share_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isSharing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isSharing) ext.screenStopShareBtn else ext.screenStartShareBtn)
                     }
 
                     if (!captureError.isNullOrBlank()) {
@@ -259,7 +265,7 @@ fun ScreenIntelligenceScreen(
                     OutlinedTextField(
                         value = screenQuestion,
                         onValueChange = { screenQuestion = it },
-                        label = { Text("স্ক্রিন সম্পর্কে প্রশ্ন (ঐচ্ছিক)") },
+                        label = { Text(ext.cameraPromptLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -276,7 +282,7 @@ fun ScreenIntelligenceScreen(
                             if (isAnalyzing) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp))
                             } else {
-                                Text("বাংলায় ব্যাখ্যা")
+                                Text(ext.screenAnalyzeBtn)
                             }
                         }
                         OutlinedButton(
@@ -289,7 +295,7 @@ fun ScreenIntelligenceScreen(
                         ) {
                             Icon(Icons.Filled.Translate, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("আরবি অনুবাদ")
+                            Text(ext.screenTranslateArabicBtn)
                         }
                     }
 
@@ -300,9 +306,17 @@ fun ScreenIntelligenceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("লাইভ স্ক্রিন গাইড (৭ সেকেন্ড অটো-রিফ্রেশ)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                text = if (liveGuideEnabled) "পরবর্তী বিশ্লেষণ: ${liveCountdownSec}s (শুধু স্ক্রিন বদলালে)" else "স্ক্রিন পরিবর্তন হলে নিজেই বাংলা ব্যাখ্যা আপডেট করবে",
+                                text = when (lang) {
+                                    AppLanguage.BENGALI -> "লাইভ স্ক্রিন গাইড (৭ সেকেন্ড অটো-রিফ্রেশ)"
+                                    AppLanguage.ENGLISH -> "Live Screen Guide (7s auto-refresh)"
+                                    AppLanguage.ARABIC -> "دليل الشاشة المباشر (كل ٧ ثوانٍ)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (liveGuideEnabled) "${liveCountdownSec}s" else ext.screenShareInactive,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (liveGuideEnabled) EmeraldSuccess else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -333,9 +347,9 @@ fun ScreenIntelligenceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("ARIYA স্ক্রিন ব্যাখ্যা", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(ext.cameraResultTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
                             IconButton(onClick = { viewModel.speakAnalysisResult() }) {
-                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak analysis")
+                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = strings.speakNow)
                             }
                         }
                         Text(analysisOutput, style = MaterialTheme.typography.bodyMedium)
@@ -353,13 +367,13 @@ fun ScreenIntelligenceScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Filled.AccessibilityNew, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                            Text("স্ক্রিন অটোমেশন (Accessibility)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(ext.screenAssistiveTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         }
                         Text(
                             text = when {
-                                isEmergencyStopped -> "জরুরি বন্ধ"
-                                isAccessibilityConnected -> "সংযুক্ত"
-                                else -> "নিষ্ক্রিয়"
+                                isEmergencyStopped -> strings.emergencyStopLabel
+                                isAccessibilityConnected -> strings.activeSuffix
+                                else -> ext.screenShareInactive
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = when {
@@ -369,26 +383,20 @@ fun ScreenIntelligenceScreen(
                             }
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Android Accessibility কেবল আপনার স্পষ্ট অনুমতিক্রমেই কাজ করে। সংবেদনশীল অ্যাকশনের আগে কনফার্মেশন দেখাবে।",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { viewModel.actionEngine.openSystemSettings("accessibility") },
+                            onClick = { viewModel.actionEngine.openSystemSettings("accessibility", lang) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Android সেটিংস")
+                            Text(ext.screenAccessibilityOpenBtn)
                         }
                         if (isEmergencyStopped) {
                             Button(
                                 onClick = { viewModel.resetEmergencyStop() },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("স্টপ রিসেট")
+                                Text(strings.retry)
                             }
                         } else {
                             Button(
@@ -396,7 +404,7 @@ fun ScreenIntelligenceScreen(
                                 enabled = isAccessibilityConnected,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("উপাদান দেখুন")
+                                Text(ext.screenInspectNodesBtn)
                             }
                         }
                     }
@@ -410,7 +418,7 @@ fun ScreenIntelligenceScreen(
                         ) {
                             Icon(Icons.Filled.ArrowUpward, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("উপরে স্ক্রল")
+                            Text(ext.screenScrollUpBtn)
                         }
                         OutlinedButton(
                             onClick = { viewModel.scrollScreen(scrollDown = true) },
@@ -419,7 +427,7 @@ fun ScreenIntelligenceScreen(
                         ) {
                             Icon(Icons.Filled.ArrowDownward, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("নিচে স্ক্রল")
+                            Text(ext.screenScrollDownBtn)
                         }
                     }
 
@@ -427,7 +435,7 @@ fun ScreenIntelligenceScreen(
                     OutlinedTextField(
                         value = textEntryTarget,
                         onValueChange = { textEntryTarget = it },
-                        label = { Text("ইনপুট ফিল্ডের নাম (ঐচ্ছিক)") },
+                        label = { Text(ext.shortcutsTargetLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -435,7 +443,7 @@ fun ScreenIntelligenceScreen(
                     OutlinedTextField(
                         value = textEntryBody,
                         onValueChange = { textEntryBody = it },
-                        label = { Text("ইনপুট বক্সে যা লিখতে চান") },
+                        label = { Text(ext.shortcutsPayloadLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -445,7 +453,7 @@ fun ScreenIntelligenceScreen(
                         enabled = isAccessibilityConnected && !isEmergencyStopped && textEntryBody.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("কনফার্মসহ টেক্সট লিখুন")
+                        Text(strings.confirm)
                     }
 
                     if (!actionFeedback.isNullOrBlank()) {
@@ -456,9 +464,6 @@ fun ScreenIntelligenceScreen(
             }
 
             if (inspectedNodes.isNotEmpty()) {
-                item {
-                    Text("দৃশ্যমান UI উপাদানসমূহ (ট্যাপ করে কনফার্মসহ ক্লিক করুন)", style = MaterialTheme.typography.labelLarge)
-                }
                 items(inspectedNodes.take(20)) { node ->
                     FuturisticCard(
                         onClick = {
@@ -481,7 +486,7 @@ fun ScreenIntelligenceScreen(
                                 )
                             }
                             if (node.isClickable) {
-                                Text("ক্লিক →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                                Text("${strings.open} →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
                             }
                         }
                     }
@@ -494,26 +499,26 @@ fun ScreenIntelligenceScreen(
         is PendingActionConfirmation.AccessibilityClickConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingConfirmation() },
-                title = { Text("ক্লিক নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(confirm.explanationBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingNodeAction() }) { Text("নিশ্চিত, ক্লিক করুন") }
+                    Button(onClick = { viewModel.confirmPendingNodeAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text(strings.cancel) }
                 }
             )
         }
         is PendingActionConfirmation.AccessibilityTextEntryConfirmation -> {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissPendingConfirmation() },
-                title = { Text("টেক্সট এন্ট্রি নিশ্চিত করুন") },
+                title = { Text(strings.voiceConfirmDialogTitle) },
                 text = { Text(confirm.explanationBn) },
                 confirmButton = {
-                    Button(onClick = { viewModel.confirmPendingNodeAction() }) { Text("নিশ্চিত, লিখুন") }
+                    Button(onClick = { viewModel.confirmPendingNodeAction() }) { Text(strings.confirm) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text("বাতিল") }
+                    TextButton(onClick = { viewModel.dismissPendingConfirmation() }) { Text(strings.cancel) }
                 }
             )
         }

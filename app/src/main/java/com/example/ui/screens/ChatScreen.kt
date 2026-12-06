@@ -71,6 +71,7 @@ import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ConversationSessionEntity
 import com.example.data.preferences.UserPreferences
 import com.example.domain.LocalizedStrings
+import com.example.domain.UiStrings
 import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.ui.components.AriyaOrbAvatar
@@ -103,7 +104,8 @@ fun ChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val strings = LocalizedStrings.forLanguage(preferences.language)
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
     val extended = AriyaTheme.colors
     var inputText by remember { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
@@ -122,20 +124,20 @@ fun ChatScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AriyaTopBar(
-                title = if (preferences.language == AppLanguage.BENGALI) activeModule.titleBn else activeModule.titleEn,
-                subtitle = "ARIYA Brain • ${preferences.language.nativeName}",
+                title = activeModule.title(lang),
+                subtitle = "ARIYA Brain • ${preferences.aiResponseLanguage.nativeName}",
                 actions = {
                     IconButton(
                         onClick = onNewSession,
                         modifier = Modifier.testTag("chat_new_session_button")
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "New Chat", tint = extended.goldLight)
+                        Icon(Icons.Filled.Add, contentDescription = strings.chatNewSession, tint = extended.goldLight)
                     }
                     IconButton(
                         onClick = { showHistorySheet = true },
                         modifier = Modifier.testTag("chat_history_button")
                     ) {
-                        Icon(Icons.Filled.History, contentDescription = "Conversation History")
+                        Icon(Icons.Filled.History, contentDescription = strings.chatHistoryTitle)
                     }
                     if (messages.isNotEmpty()) {
                         IconButton(
@@ -148,7 +150,7 @@ fun ChatScreen(
                 }
             )
 
-            // Language quick selector bar
+            // UI Language quick selector bar
             Row(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -157,11 +159,11 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppLanguage.entries.forEach { lang ->
-                    val selected = lang == preferences.language
+                AppLanguage.entries.forEach { langOpt ->
+                    val selected = langOpt == lang
                     FilterChip(
                         selected = selected,
-                        onClick = { onLanguageChange(lang) },
+                        onClick = { onLanguageChange(langOpt) },
                         shape = RoundedCornerShape(16.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = extended.gold.copy(alpha = 0.22f),
@@ -173,8 +175,8 @@ fun ChatScreen(
                             selectedBorderColor = extended.goldLight.copy(alpha = 0.7f),
                             borderColor = extended.glassBorder
                         ),
-                        label = { Text(lang.nativeName, style = MaterialTheme.typography.labelMedium) },
-                        modifier = Modifier.testTag("chat_lang_${lang.code}")
+                        label = { Text(langOpt.nativeName, style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.testTag("chat_lang_${langOpt.code}")
                     )
                 }
             }
@@ -192,7 +194,8 @@ fun ChatScreen(
                 if (messages.isEmpty() && streamState is ChatStreamState.Idle) {
                     item {
                         EmptyChatWelcomeCard(
-                            language = preferences.language,
+                            language = lang,
+                            strings = strings,
                             onPickStarter = { prompt -> onSendMessage(prompt) }
                         )
                     }
@@ -202,6 +205,7 @@ fun ChatScreen(
                     ChatBubbleItem(
                         message = msg,
                         copyLabel = strings.copy,
+                        speakLabel = strings.speakNow,
                         onCopy = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("ARIYA AI", msg.text))
@@ -225,11 +229,7 @@ fun ChatScreen(
                                         color = extended.goldLight
                                     )
                                     Text(
-                                        text = when (preferences.language) {
-                                            AppLanguage.BENGALI -> "আরিয়া চিন্তা করছে..."
-                                            AppLanguage.ARABIC -> "أريا تفكر..."
-                                            AppLanguage.ENGLISH -> "ARIYA is thinking..."
-                                        },
+                                        text = strings.thinkingNow,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = extended.goldLight
                                     )
@@ -365,25 +365,18 @@ fun ChatScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text(strings.clearChat) },
-            text = {
-                Text(
-                    if (preferences.language == AppLanguage.BENGALI)
-                        "বর্তমান কথোপকথনের সব মেসেজ মুছে ফেলতে চান?"
-                    else
-                        "Clear all messages in the current conversation?"
-                )
-            },
+            title = { Text(strings.chatClearDialogTitle) },
+            text = { Text(strings.chatClearDialogBody) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showClearConfirm = false
                         onClearConversation()
                     }
-                ) { Text("হ্যাঁ / Clear") }
+                ) { Text(strings.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("বাতিল") }
+                TextButton(onClick = { showClearConfirm = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -401,7 +394,7 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (preferences.language == AppLanguage.BENGALI) "কথোপকথনের ইতিহাস" else "Conversation History",
+                        text = strings.chatHistoryTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -409,13 +402,13 @@ fun ChatScreen(
                         showHistorySheet = false
                         onNewSession()
                     }) {
-                        Text("+ নতুন চ্যাট")
+                        Text(strings.chatNewSession)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 if (sessions.isEmpty()) {
                     Text(
-                        text = "এখনো কোনো পুরোনো চ্যাট নেই।",
+                        text = strings.chatNoHistory,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp)
@@ -455,7 +448,7 @@ fun ChatScreen(
                                     IconButton(onClick = { onDeleteSession(session.id) }) {
                                         Icon(
                                             Icons.Filled.DeleteOutline,
-                                            contentDescription = "Delete session",
+                                            contentDescription = strings.delete,
                                             tint = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -473,6 +466,7 @@ fun ChatScreen(
 @Composable
 private fun EmptyChatWelcomeCard(
     language: AppLanguage,
+    strings: UiStrings,
     onPickStarter: (String) -> Unit
 ) {
     val extended = AriyaTheme.colors
@@ -503,16 +497,19 @@ private fun EmptyChatWelcomeCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AriyaOrbAvatar(size = 96.dp, statusLabel = "ARIYA Brain Ready")
+            AriyaOrbAvatar(size = 96.dp, statusLabel = strings.chatBrainReady)
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = when (language) {
-                    AppLanguage.BENGALI -> "হ্যালো! আমি আরিয়া AI। আপনি কীভাবে সাহায্য চান?"
-                    AppLanguage.ARABIC -> "أهلًا! أنا أريا AI. كيف يمكنني مساعدتك اليوم؟"
-                    AppLanguage.ENGLISH -> "Hello! I am ARIYA AI. How can I assist you today?"
-                },
+                text = strings.chatEmptyTitle,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = strings.chatEmptySubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -548,6 +545,7 @@ private fun EmptyChatWelcomeCard(
 private fun ChatBubbleItem(
     message: ChatMessageEntity,
     copyLabel: String,
+    speakLabel: String,
     onCopy: () -> Unit,
     onSpeak: () -> Unit
 ) {
@@ -646,7 +644,7 @@ private fun ChatBubbleItem(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Speak",
+                                    contentDescription = speakLabel,
                                     modifier = Modifier.size(18.dp),
                                     tint = extended.goldLight
                                 )

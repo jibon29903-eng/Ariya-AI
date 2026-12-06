@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.MemoryEntity
 import com.example.data.preferences.UserPreferences
+import com.example.domain.ExtendedLocalizedStrings
+import com.example.domain.LocalizedStrings
+import com.example.model.AppLanguage
 import com.example.ui.components.AriyaTopBar
 import com.example.ui.components.FuturisticCard
 import com.example.ui.components.ariyaBackground
@@ -59,12 +60,21 @@ fun MemoryScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = preferences.language
+    val strings = LocalizedStrings.forLanguage(lang)
+    val ext = ExtendedLocalizedStrings.forLanguage(lang)
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
     var showAddOrEditDialog by remember { mutableStateOf(false) }
     var editingMemory by remember { mutableStateOf<MemoryEntity?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+
+    fun loc(bn: String, en: String, ar: String): String = when (lang) {
+        AppLanguage.BENGALI -> bn
+        AppLanguage.ENGLISH -> en
+        AppLanguage.ARABIC -> ar
+    }
 
     Scaffold(
         modifier = modifier
@@ -73,8 +83,8 @@ fun MemoryScreen(
         containerColor = Color.Transparent,
         topBar = {
             AriyaTopBar(
-                title = "মেমোরি সিস্টেম",
-                subtitle = "অস্থায়ী চ্যাট থেকে আলাদা ব্যক্তিগত নোট",
+                title = strings.memoryTitle,
+                subtitle = ext.memorySubtitle,
                 onBack = onBack,
                 actions = {
                     if (memories.isNotEmpty()) {
@@ -82,7 +92,7 @@ fun MemoryScreen(
                             onClick = { showClearConfirm = true },
                             modifier = Modifier.testTag("memory_clear_all_button")
                         ) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Clear all memories")
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = ext.memoryClearAllBtn)
                         }
                     }
                 }
@@ -97,7 +107,7 @@ fun MemoryScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.testTag("memory_add_fab")
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add Memory")
+                Icon(Icons.Filled.Add, contentDescription = ext.memoryAddTitle)
             }
         }
     ) { innerPadding ->
@@ -123,12 +133,16 @@ fun MemoryScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "চ্যাটে মেমোরি ব্যবহার করুন",
+                                    text = loc("চ্যাটে মেমোরি ব্যবহার করুন", "Use Memory in AI Chats", "استخدام الذاكرة في المحادثات"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "চালু থাকলে আরিয়া আপনার পছন্দ মনে রেখে উত্তর দেবে",
+                                    text = loc(
+                                        "চালু থাকলে আরিয়া আপনার পছন্দ মনে রেখে উত্তর দেবে",
+                                        "When enabled, ARIYA personalizes answers using your saved notes",
+                                        "عند التفعيل، تتذكر أريا تفضيلاتك لتحسين الردود"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -150,7 +164,11 @@ fun MemoryScreen(
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                             Text(
-                                text = "নিরাপত্তা নীতি: পাসওয়ার্ড, পিন, OTP বা API Key কখনোই মেমোরিতে সেভ হয় না।",
+                                text = loc(
+                                    "নিরাপত্তা নীতি: পাসওয়ার্ড, পিন, OTP বা API Key কখনোই মেমোরিতে সেভ হয় না।",
+                                    "Safety Rule: Passwords, PINs, OTPs, and API keys are never saved to Memory.",
+                                    "سياسة الأمان: يُمنع حفظ كلمات المرور أو رموز OTP أو مفاتيح API في الذاكرة."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.secondary
                             )
@@ -173,7 +191,7 @@ fun MemoryScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = { viewModel.dismissFeedback() }) {
-                                    Text("OK")
+                                    Text(strings.confirm)
                                 }
                             }
                         }
@@ -184,13 +202,17 @@ fun MemoryScreen(
                     item {
                         FuturisticCard {
                             Text(
-                                text = "এখনো কোনো মেমোরি যোগ করা হয়নি",
+                                text = ext.memoryEmptyLabel,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "নিচের + বাটনে চাপ দিয়ে আপনার পছন্দ, পেশা বা শেখার লক্ষ্য যোগ করুন।",
+                                text = loc(
+                                    "নিচের + বাটনে চাপ দিয়ে আপনার পছন্দ, পেশা বা শেখার লক্ষ্য যোগ করুন।",
+                                    "Tap the + button below to save your preferences, job role, or study goals.",
+                                    "اضغط على زر + بالأسفل لحفظ تفضيلاتك أو عملك أو أهدافك."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -226,12 +248,12 @@ fun MemoryScreen(
                                         editingMemory = mem
                                         showAddOrEditDialog = true
                                     }) {
-                                        Icon(Icons.Filled.Edit, contentDescription = "Edit memory")
+                                        Icon(Icons.Filled.Edit, contentDescription = strings.edit)
                                     }
                                     IconButton(onClick = { viewModel.deleteMemory(mem.id) }) {
                                         Icon(
                                             Icons.Filled.DeleteOutline,
-                                            contentDescription = "Delete memory",
+                                            contentDescription = strings.delete,
                                             tint = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -246,6 +268,7 @@ fun MemoryScreen(
 
     if (showAddOrEditDialog) {
         MemoryEditorDialog(
+            language = lang,
             initial = editingMemory,
             onDismiss = { showAddOrEditDialog = false },
             onSave = { title, content, category ->
@@ -263,16 +286,24 @@ fun MemoryScreen(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text("সব মেমোরি মুছুন?") },
-            text = { Text("সংরক্ষিত সব মেমোরি স্থায়ীভাবে মুছে যাবে।") },
+            title = { Text(ext.memoryClearAllBtn) },
+            text = {
+                Text(
+                    loc(
+                        "সংরক্ষিত সব মেমোরি স্থায়ীভাবে মুছে যাবে।",
+                        "All saved memories will be permanently removed.",
+                        "سيتم حذف جميع الذكريات المحفوظة نهائيًا."
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showClearConfirm = false
                     viewModel.clearAllMemories()
-                }) { Text("মুছে ফেলুন") }
+                }) { Text(strings.delete) }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("বাতিল") }
+                TextButton(onClick = { showClearConfirm = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -280,18 +311,34 @@ fun MemoryScreen(
 
 @Composable
 private fun MemoryEditorDialog(
+    language: AppLanguage,
     initial: MemoryEntity?,
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Unit
 ) {
+    val strings = LocalizedStrings.forLanguage(language)
+    val ext = ExtendedLocalizedStrings.forLanguage(language)
+    val categories = when (language) {
+        AppLanguage.BENGALI -> listOf("পছন্দ", "কাজ", "শেখা", "ভ্রমণ")
+        AppLanguage.ENGLISH -> listOf("Preferences", "Work", "Learning", "Travel")
+        AppLanguage.ARABIC -> listOf("تفضيلات", "عمل", "تعلّم", "سفر")
+    }
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var content by remember { mutableStateOf(initial?.content.orEmpty()) }
-    var category by remember { mutableStateOf(initial?.category ?: "পছন্দ") }
-    val categories = listOf("পছন্দ", "কাজ", "শেখা", "ভ্রমণ")
+    var category by remember { mutableStateOf(initial?.category ?: categories.first()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "নতুন মেমোরি" else "মেমোরি সম্পাদনা") },
+        title = {
+            Text(
+                if (initial == null) ext.memoryAddTitle
+                else when (language) {
+                    AppLanguage.BENGALI -> "মেমোরি সম্পাদনা"
+                    AppLanguage.ENGLISH -> "Edit Memory"
+                    AppLanguage.ARABIC -> "تعديل الذاكرة"
+                }
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -306,7 +353,7 @@ private fun MemoryEditorDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("শিরোনাম (যেমন: আমার পেশা)") },
+                    label = { Text(ext.memoryKeyLabel) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("memory_dialog_title")
@@ -314,7 +361,7 @@ private fun MemoryEditorDialog(
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = { Text("বিবরণ (পাসওয়ার্ড/API Key দেবেন না)") },
+                    label = { Text(ext.memoryValueLabel) },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(12.dp),
@@ -328,11 +375,11 @@ private fun MemoryEditorDialog(
                 enabled = title.isNotBlank() && content.isNotBlank(),
                 modifier = Modifier.testTag("memory_dialog_save")
             ) {
-                Text("সংরক্ষণ")
+                Text(strings.save)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }

@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,14 +58,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,6 +81,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.di.AppContainer
 import com.example.domain.LocalizedStrings
+import com.example.model.AppLanguage
 import com.example.model.AriyaModuleId
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaScreenBackground
@@ -177,8 +180,8 @@ fun AriyaApp(
         BottomNavTab(AriyaRoutes.SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings)
     )
     val wideRailTabs = topLevelTabs + listOf(
-        BottomNavTab(AriyaRoutes.SCREEN_INTELLIGENCE, "স্ক্রিন", Icons.Filled.Visibility, Icons.Outlined.Visibility),
-        BottomNavTab(AriyaRoutes.MEMORY, "মেমোরি", Icons.Filled.Memory, Icons.Outlined.Memory)
+        BottomNavTab(AriyaRoutes.SCREEN_INTELLIGENCE, strings.navScreen, Icons.Filled.Visibility, Icons.Outlined.Visibility),
+        BottomNavTab(AriyaRoutes.MEMORY, strings.navMemory, Icons.Filled.Memory, Icons.Outlined.Memory)
     )
 
     val showTopLevelNav = currentRoute in topLevelTabs.map { it.route }
@@ -244,98 +247,103 @@ fun AriyaApp(
         }
     }
 
-    AriyaTheme(themeMode = preferences.themeMode) {
-        val extended = AriyaTheme.colors
-        val lockRequired = preferences.appLockEnabled && mainViewModel.hasAppLockPin() && !isUnlocked
-        if (lockRequired) {
-            AppLockGateScreen(
-                onVerifyPin = { pin ->
-                    val ok = mainViewModel.verifyAppLockPin(pin)
-                    if (ok) isUnlocked = true
-                    ok
-                }
-            )
-            return@AriyaTheme
-        }
+    val layoutDir = if (preferences.language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
 
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (showTopLevelNav && !isWideScreen) {
-                    FloatingPillBottomBar(
-                        tabs = topLevelTabs,
-                        isSelected = { tab ->
-                            currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                        },
-                        onSelectTab = { tab -> navigateTopLevel(tab.route) }
-                    )
-                }
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+        AriyaTheme(themeMode = preferences.themeMode) {
+            val extended = AriyaTheme.colors
+            val lockRequired = preferences.appLockEnabled && mainViewModel.hasAppLockPin() && !isUnlocked
+            if (lockRequired) {
+                AppLockGateScreen(
+                    language = preferences.language,
+                    onVerifyPin = { pin ->
+                        val ok = mainViewModel.verifyAppLockPin(pin)
+                        if (ok) isUnlocked = true
+                        ok
+                    }
+                )
+                return@AriyaTheme
             }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (showTopLevelNav && isWideScreen) {
-                    NavigationRail(
-                        containerColor = extended.pillNavSurface
-                    ) {
-                        wideRailTabs.forEach { tab ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = {
-                                    if (tab.route in topLevelTabs.map { it.route }) {
-                                        navigateTopLevel(tab.route)
-                                    } else {
-                                        navController.navigate(tab.route) { launchSingleTop = true }
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = extended.goldLight,
-                                    selectedTextColor = extended.goldLight,
-                                    indicatorColor = extended.gold.copy(alpha = 0.22f)
-                                )
-                            )
-                        }
+
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    if (showTopLevelNav && !isWideScreen) {
+                        FloatingPillBottomBar(
+                            tabs = topLevelTabs,
+                            isSelected = { tab ->
+                                currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                            },
+                            onSelectTab = { tab -> navigateTopLevel(tab.route) }
+                        )
                     }
                 }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (showTopLevelNav && isWideScreen) {
+                        NavigationRail(
+                            containerColor = extended.pillNavSurface
+                        ) {
+                            wideRailTabs.forEach { tab ->
+                                val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (tab.route in topLevelTabs.map { it.route }) {
+                                            navigateTopLevel(tab.route)
+                                        } else {
+                                            navController.navigate(tab.route) { launchSingleTop = true }
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = extended.goldLight,
+                                        selectedTextColor = extended.goldLight,
+                                        indicatorColor = extended.gold.copy(alpha = 0.22f)
+                                    )
+                                )
+                            }
+                        }
+                    }
 
-                AriyaNavHost(
-                    navController = navController,
-                    preferences = preferences,
-                    pluginStates = pluginStates,
-                    dashboardSummary = dashboardSummary,
-                    mainViewModel = mainViewModel,
-                    chatViewModel = chatViewModel,
-                    voiceViewModel = voiceViewModel,
-                    contentGeneratorViewModel = contentGeneratorViewModel,
-                    automationViewModel = automationViewModel,
-                    translatorViewModel = translatorViewModel,
-                    cameraAiViewModel = cameraAiViewModel,
-                    memoryViewModel = memoryViewModel,
-                    plannerViewModel = plannerViewModel,
-                    tradingGuardViewModel = tradingGuardViewModel,
-                    expenseViewModel = expenseViewModel,
-                    securityPluginViewModel = securityPluginViewModel,
-                    mobileControlViewModel = mobileControlViewModel,
-                    screenIntelligenceViewModel = screenIntelligenceViewModel,
-                    actionEngine = container.androidActionEngine,
-                    voiceAutoListenPending = voiceAutoListenPending,
-                    onConsumeVoiceAutoListen = { voiceAutoListenPending = false },
-                    onNavigateTopLevel = ::navigateTopLevel,
-                    onOpenModule = ::openModule,
-                    modifier = Modifier.weight(1f)
-                )
+                    AriyaNavHost(
+                        navController = navController,
+                        preferences = preferences,
+                        pluginStates = pluginStates,
+                        dashboardSummary = dashboardSummary,
+                        mainViewModel = mainViewModel,
+                        chatViewModel = chatViewModel,
+                        voiceViewModel = voiceViewModel,
+                        contentGeneratorViewModel = contentGeneratorViewModel,
+                        automationViewModel = automationViewModel,
+                        translatorViewModel = translatorViewModel,
+                        cameraAiViewModel = cameraAiViewModel,
+                        memoryViewModel = memoryViewModel,
+                        plannerViewModel = plannerViewModel,
+                        tradingGuardViewModel = tradingGuardViewModel,
+                        expenseViewModel = expenseViewModel,
+                        securityPluginViewModel = securityPluginViewModel,
+                        mobileControlViewModel = mobileControlViewModel,
+                        screenIntelligenceViewModel = screenIntelligenceViewModel,
+                        actionEngine = container.androidActionEngine,
+                        voiceAutoListenPending = voiceAutoListenPending,
+                        onConsumeVoiceAutoListen = { voiceAutoListenPending = false },
+                        onNavigateTopLevel = ::navigateTopLevel,
+                        onOpenModule = ::openModule,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -436,8 +444,10 @@ private fun FloatingPillBottomBar(
 
 @Composable
 private fun AppLockGateScreen(
+    language: AppLanguage,
     onVerifyPin: (String) -> Boolean
 ) {
+    val strings = LocalizedStrings.forLanguage(language)
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
 
@@ -457,13 +467,13 @@ private fun AppLockGateScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AriyaOrbAvatar(size = 112.dp, isActive = false, statusLabel = "ARIYA সুরক্ষিত")
+                    AriyaOrbAvatar(size = 112.dp, isActive = false, statusLabel = strings.lockScreenTitle)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Filled.Lock, contentDescription = null, tint = AriyaTheme.colors.goldLight)
-                        Text("অ্যাপ লক চালু আছে", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(strings.appLockActive, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        text = "ARIYA AI ব্যবহার করতে আপনার পিন দিন।",
+                        text = strings.lockScreenPrompt,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -473,7 +483,7 @@ private fun AppLockGateScreen(
                             pinInput = input.filter { it.isDigit() }.take(8)
                             pinError = null
                         },
-                        label = { Text("পিন লিখুন") },
+                        label = { Text(strings.lockEnterPinLabel) },
                         singleLine = true,
                         shape = RoundedCornerShape(18.dp),
                         visualTransformation = PasswordVisualTransformation(),
@@ -488,7 +498,7 @@ private fun AppLockGateScreen(
                     Button(
                         onClick = {
                             if (!onVerifyPin(pinInput)) {
-                                pinError = "ভুল পিন! আবার চেষ্টা করুন।"
+                                pinError = strings.lockWrongPinError
                             }
                         },
                         enabled = pinInput.length >= 4,
@@ -498,7 +508,7 @@ private fun AppLockGateScreen(
                             .height(48.dp)
                             .testTag("applock_unlock_button")
                     ) {
-                        Text("আনলক করুন")
+                        Text(strings.lockUnlockBtn)
                     }
                 }
             }
@@ -533,6 +543,7 @@ private fun AriyaNavHost(
     onOpenModule: (AriyaModuleId) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = preferences.language
     val enabledMap = pluginStates.associate { it.pluginId to it.isEnabled }
     fun isEnabled(moduleId: AriyaModuleId): Boolean = enabledMap[moduleId.id] ?: true
 
@@ -613,7 +624,8 @@ private fun AriyaNavHost(
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.VOICE_AI.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.VOICE_AI.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -632,8 +644,10 @@ private fun AriyaNavHost(
                 preferences = preferences,
                 onSetUserName = mainViewModel::setUserName,
                 onSetLanguage = mainViewModel::setLanguage,
+                onSetAiResponseLanguage = mainViewModel::setAiResponseLanguage,
                 onSetVoicePersona = mainViewModel::setVoicePersona,
                 onSetVoiceTuning = mainViewModel::setVoiceTuning,
+                onSetWakeWordEnabled = mainViewModel::setWakeWordEnabled,
                 onSetControlMode = mainViewModel::setControlMode,
                 onSetAiModelProfile = mainViewModel::setAiModelProfile,
                 onSetThemeMode = mainViewModel::setThemeMode,
@@ -647,12 +661,14 @@ private fun AriyaNavHost(
         composable(AriyaRoutes.CONTENT_GENERATOR) {
             if (isEnabled(AriyaModuleId.CONTENT_GENERATOR)) {
                 ContentGeneratorScreen(
+                    preferences = preferences,
                     viewModel = contentGeneratorViewModel,
                     onBack = { navController.popBackStack() }
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.CONTENT_GENERATOR.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.CONTENT_GENERATOR.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -661,12 +677,14 @@ private fun AriyaNavHost(
         composable(AriyaRoutes.MULTI_APP_WORKFLOW) {
             if (isEnabled(AriyaModuleId.MULTI_APP_WORKFLOW)) {
                 MultiAppWorkflowScreen(
+                    preferences = preferences,
                     viewModel = automationViewModel,
                     onBack = { navController.popBackStack() }
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.MULTI_APP_WORKFLOW.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.MULTI_APP_WORKFLOW.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -675,6 +693,7 @@ private fun AriyaNavHost(
         composable(AriyaRoutes.CUSTOM_SHORTCUTS) {
             if (isEnabled(AriyaModuleId.CUSTOM_SHORTCUTS)) {
                 CustomShortcutsScreen(
+                    preferences = preferences,
                     viewModel = automationViewModel,
                     onNavigate = { route ->
                         if (route in listOf(AriyaRoutes.HOME, AriyaRoutes.CHAT, AriyaRoutes.VOICE, AriyaRoutes.HUB, AriyaRoutes.SETTINGS)) {
@@ -687,7 +706,8 @@ private fun AriyaNavHost(
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.CUSTOM_SHORTCUTS.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.CUSTOM_SHORTCUTS.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -703,7 +723,8 @@ private fun AriyaNavHost(
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.MOBILE_CONTROL.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.MOBILE_CONTROL.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -718,7 +739,8 @@ private fun AriyaNavHost(
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.SCREEN_INTELLIGENCE.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.SCREEN_INTELLIGENCE.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -730,6 +752,7 @@ private fun AriyaNavHost(
                 actionEngine = actionEngine,
                 onToggleFeature = mainViewModel::setFeatureToggle,
                 onToggleNotifications = mainViewModel::setNotificationsEnabled,
+                onToggleWakeWord = mainViewModel::setWakeWordEnabled,
                 onEmergencyStopAll = mainViewModel::emergencyStopAll,
                 onNavigate = { navController.navigate(it) },
                 onBack = { navController.popBackStack() }
@@ -739,13 +762,15 @@ private fun AriyaNavHost(
         composable(AriyaRoutes.TRANSLATOR) {
             if (isEnabled(AriyaModuleId.TRANSLATION_AI)) {
                 TranslatorScreen(
+                    preferences = preferences,
                     viewModel = translatorViewModel,
                     onBack = { navController.popBackStack() },
                     onSpeakArabicOrBengali = { voiceViewModel.speakText(it) }
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.TRANSLATION_AI.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.TRANSLATION_AI.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -754,13 +779,15 @@ private fun AriyaNavHost(
         composable(AriyaRoutes.CAMERA_AI) {
             if (isEnabled(AriyaModuleId.CAMERA_AI)) {
                 CameraAiScreen(
+                    preferences = preferences,
                     viewModel = cameraAiViewModel,
                     onBack = { navController.popBackStack() },
                     onSpeakText = { voiceViewModel.speakText(it) }
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.CAMERA_AI.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.CAMERA_AI.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -777,6 +804,7 @@ private fun AriyaNavHost(
 
         composable(AriyaRoutes.PLANNER) {
             PlannerScreen(
+                preferences = preferences,
                 viewModel = plannerViewModel,
                 onBack = { navController.popBackStack() }
             )
@@ -785,12 +813,14 @@ private fun AriyaNavHost(
         composable(AriyaRoutes.TRADING_GUARD) {
             if (isEnabled(AriyaModuleId.TRADING_GUARD)) {
                 TradingGuardScreen(
+                    preferences = preferences,
                     viewModel = tradingGuardViewModel,
                     onBack = { navController.popBackStack() }
                 )
             } else {
                 DisabledPluginScreen(
-                    title = AriyaModuleId.TRADING_GUARD.titleBn,
+                    language = lang,
+                    title = AriyaModuleId.TRADING_GUARD.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -798,6 +828,7 @@ private fun AriyaNavHost(
 
         composable(AriyaRoutes.EXPENSE_MANAGER) {
             ExpenseManagerScreen(
+                preferences = preferences,
                 viewModel = expenseViewModel,
                 onBack = { navController.popBackStack() }
             )
@@ -815,6 +846,7 @@ private fun AriyaNavHost(
 
         composable(AriyaRoutes.PLUGINS) {
             PluginsScreen(
+                preferences = preferences,
                 viewModel = securityPluginViewModel,
                 onBack = { navController.popBackStack() }
             )
@@ -836,7 +868,8 @@ private fun AriyaNavHost(
                 )
             } else {
                 DisabledPluginScreen(
-                    title = moduleId.titleBn,
+                    language = lang,
+                    title = moduleId.title(lang),
                     onOpenPlugins = { navController.navigate(AriyaRoutes.PLUGINS) }
                 )
             }
@@ -846,6 +879,7 @@ private fun AriyaNavHost(
 
 @Composable
 private fun DisabledPluginScreen(
+    language: AppLanguage,
     title: String,
     onOpenPlugins: () -> Unit
 ) {
@@ -857,7 +891,8 @@ private fun DisabledPluginScreen(
         ) {
             ModuleDisabledCard(
                 moduleTitle = title,
-                onOpenPlugins = onOpenPlugins
+                onOpenPlugins = onOpenPlugins,
+                language = language
             )
         }
     }

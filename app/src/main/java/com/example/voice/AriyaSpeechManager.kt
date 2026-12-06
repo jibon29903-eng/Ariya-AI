@@ -11,6 +11,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.model.AppLanguage
 import com.example.model.VoicePersona
+import com.example.service.AriyaWakeWordService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,6 +121,7 @@ class AriyaSpeechManager(private val context: Context) {
                 _rmsLevel.value = 0f
                 val lang = recognizerLanguage ?: AppLanguage.BENGALI
                 _speechError.value = mapSpeechError(error, lang)
+                AriyaWakeWordService.resumeAfterForegroundMic(context)
             }
 
             override fun onResults(results: Bundle?) {
@@ -131,6 +133,7 @@ class AriyaSpeechManager(private val context: Context) {
                     _partialTranscript.value = text
                     currentActiveCallback?.invoke(text)
                 }
+                AriyaWakeWordService.resumeAfterForegroundMic(context)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -167,6 +170,7 @@ class AriyaSpeechManager(private val context: Context) {
         }
 
         try {
+            AriyaWakeWordService.pauseForForegroundMic(context)
             val recognizer = ensureRecognizer()
             runCatching { recognizer.cancel() }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -180,6 +184,7 @@ class AriyaSpeechManager(private val context: Context) {
             _isListening.value = false
             _rmsLevel.value = 0f
             _speechError.value = e.localizedMessage ?: "Failed to start microphone recognition."
+            AriyaWakeWordService.resumeAfterForegroundMic(context)
         }
     }
 
@@ -190,6 +195,7 @@ class AriyaSpeechManager(private val context: Context) {
         }
         _isListening.value = false
         _rmsLevel.value = 0f
+        AriyaWakeWordService.resumeAfterForegroundMic(context)
     }
 
     fun speak(
