@@ -50,14 +50,19 @@ private const val WAKE_TAG = "AriyaWakeWordSvc"
 private const val WAKE_CHANNEL_ID = "ariya_wake_word_channel"
 private const val WAKE_NOTIFICATION_ID = 2050
 
+enum class WakeWordStatus {
+    IDLE,
+    STARTING,
+    LISTENING,
+    PAUSED_FOR_SESSION,
+    RECONNECTING,
+    FAILED,
+    DETECTED
+}
+
 /**
- * Foreground microphone wake-word service for "Hello ARIYA" (V4.0.1).
- * Strict safety & self-healing lifecycle:
- * - Only runs when explicitly enabled by user AND RECORD_AUDIO permission is granted.
- * - Always displays a persistent Android foreground microphone notification with Stop action.
- * - Self-heals across ERROR_SERVER_DISCONNECTED (11) and transient SpeechRecognizer errors
- *   with exponential backoff (500ms -> 5000ms cap) and clean cancel()+destroy() recreation.
- * - Guards against concurrent recognizer instances and cancels pending restarts when stopped.
+ * Foreground microphone wake-word service for "Hello ARIYA" (V6.2).
+ * Features self-healing, WakeWordStatus, lastErrorCode, pauseForSession, resumeAfterSession, and retry.
  */
 class AriyaWakeWordService : Service() {
 
@@ -82,9 +87,9 @@ class AriyaWakeWordService : Service() {
             intent ?: return
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
+            val statusVal = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val isCharging = statusVal == BatteryManager.BATTERY_STATUS_CHARGING ||
+                statusVal == BatteryManager.BATTERY_STATUS_FULL
             if (level >= 0) {
                 val pct = ((level * 100f) / scale).toInt().coerceIn(0, 100)
                 _batteryPercent.value = pct
@@ -129,8 +134,8 @@ class AriyaWakeWordService : Service() {
 
     private fun initTts() {
         runCatching {
-            tts = TextToSpeech(applicationContext) { status ->
-                isTtsReady = (status == TextToSpeech.SUCCESS)
+            tts = TextToSpeech(applicationContext) { statusResult ->
+                isTtsReady = (statusResult == TextToSpeech.SUCCESS)
                 if (isTtsReady) {
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
@@ -180,9 +185,8 @@ class AriyaWakeWordService : Service() {
             ACTION_PAUSE -> {
                 pausedForForegroundMic = true
                 _isListeningForWake.value = false
-                if (_isRunning.value && _engineState.value != WakeEngineState.FAILED) {
-                    _engineState.value = WakeEngineState.STARTING
-                }
+                _status.value = WakeWordStatus.PAUSED_FOR_SESSION
+                _engineState.value = WakeEngineState.STARTING
                 mainHandler.removeCallbacks(restartRunnable)
                 mainHandler.post { destroyRecognizerSafely() }
                 return START_STICKY
@@ -190,6 +194,7 @@ class AriyaWakeWordService : Service() {
             ACTION_RESUME -> {
                 pausedForForegroundMic = false
                 if (shouldKeepListening && !isStopRequested && !isHandlingWakeTrigger) {
+                    _status.value = WakeWordStatus.STARTING
                     _engineState.value = WakeEngineState.STARTING
                     scheduleNextCycle(INITIAL_RETRY_DELAY_MS)
                 }
@@ -210,6 +215,7 @@ class AriyaWakeWordService : Service() {
                 isHandlingWakeTrigger = false
                 _isRunning.value = true
                 resetBackoffAndFailures()
+                _status.value = WakeWordStatus.STARTING
                 _engineState.value = WakeEngineState.STARTING
                 startForegroundWithNotification()
                 mainHandler.removeCallbacks(restartRunnable)
@@ -228,6 +234,7 @@ class AriyaWakeWordService : Service() {
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!hasMic) {
                     _lastEventMessage.value = "RECORD_AUDIO permission missing"
+                    _status.value = WakeWordStatus.FAILED
                     _engineState.value = WakeEngineState.STOPPED
                     stopSelf()
                     return START_NOT_STICKY
@@ -239,6 +246,7 @@ class AriyaWakeWordService : Service() {
                 isHandlingWakeTrigger = false
                 resetBackoffAndFailures()
                 _isRunning.value = true
+                _status.value = WakeWordStatus.STARTING
                 _engineState.value = WakeEngineState.STARTING
 
                 serviceScope.launch {
@@ -291,6 +299,8 @@ class AriyaWakeWordService : Service() {
                 _isListeningForWake.value = true
                 _isReconnecting.value = false
                 _wakeErrorAfterRetries.value = null
+                _lastErrorCode.value = null
+                _status.value = WakeWordStatus.LISTENING
                 _engineState.value = WakeEngineState.LISTENING
             }
 
@@ -301,6 +311,7 @@ class AriyaWakeWordService : Service() {
             override fun onEndOfSpeech() {
                 _isListeningForWake.value = false
                 if (shouldKeepListening && !isStopRequested) {
+                    _status.value = WakeWordStatus.STARTING
                     _engineState.value = WakeEngineState.STARTING
                 }
             }
@@ -346,12 +357,16 @@ class AriyaWakeWordService : Service() {
             _isListeningForWake.value = false
             _isReconnecting.value = false
             _wakeErrorAfterRetries.value = SpeechRecognizer.ERROR_CLIENT
+            _lastErrorCode.value = SpeechRecognizer.ERROR_CLIENT
+            _status.value = WakeWordStatus.FAILED
             _engineState.value = WakeEngineState.FAILED
             shouldKeepListening = false
             isRecognitionInFlight = false
             return
         }
-        _engineState.value = if (_isReconnecting.value) WakeEngineState.RECONNECTING else WakeEngineState.STARTING
+        val isRec = _isReconnecting.value
+        _status.value = if (isRec) WakeWordStatus.RECONNECTING else WakeWordStatus.STARTING
+        _engineState.value = if (isRec) WakeEngineState.RECONNECTING else WakeEngineState.STARTING
         runCatching {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -371,17 +386,31 @@ class AriyaWakeWordService : Service() {
         isRecognitionInFlight = false
         _isListeningForWake.value = false
         destroyRecognizerSafely()
+        _lastErrorCode.value = error
 
         if (!shouldKeepListening || isStopRequested) {
             mainHandler.removeCallbacks(restartRunnable)
             _isReconnecting.value = false
+            _status.value = WakeWordStatus.IDLE
             _engineState.value = WakeEngineState.STOPPED
             return
         }
         if (pausedForForegroundMic || isHandlingWakeTrigger) return
 
         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            _wakeErrorAfterRetries.value = error
+            _status.value = WakeWordStatus.FAILED
+            _engineState.value = WakeEngineState.FAILED
             stopServiceGracefully()
+            return
+        }
+
+        // ERROR_NO_MATCH (7) and ERROR_SPEECH_TIMEOUT (6) must quietly restart listening after ~450ms and NOT count as failures.
+        if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+            _isReconnecting.value = false
+            _status.value = WakeWordStatus.STARTING
+            _engineState.value = WakeEngineState.STARTING
+            scheduleNextCycle(450L)
             return
         }
 
@@ -392,8 +421,6 @@ class AriyaWakeWordService : Service() {
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
             SpeechRecognizer.ERROR_AUDIO,
             SpeechRecognizer.ERROR_CLIENT -> true
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-            SpeechRecognizer.ERROR_NO_MATCH -> false
             else -> true
         }
 
@@ -401,12 +428,12 @@ class AriyaWakeWordService : Service() {
             val failures = _consecutiveFailures.value + 1
             _consecutiveFailures.value = failures
             if (failures >= MAX_RETRIES_BEFORE_ERROR) {
-                // Stop infinite reconnect loop cleanly; require explicit user Retry
                 shouldKeepListening = false
                 mainHandler.removeCallbacks(restartRunnable)
                 _isReconnecting.value = false
                 _isListeningForWake.value = false
                 _wakeErrorAfterRetries.value = error
+                _status.value = WakeWordStatus.FAILED
                 _engineState.value = WakeEngineState.FAILED
                 return
             }
@@ -414,13 +441,14 @@ class AriyaWakeWordService : Service() {
             _currentBackoffMs.value = delayToSchedule
             currentBackoffDelayMs = (currentBackoffDelayMs * 2L).coerceAtMost(MAX_RETRY_DELAY_MS)
             _isReconnecting.value = true
+            _status.value = WakeWordStatus.RECONNECTING
             _engineState.value = WakeEngineState.RECONNECTING
             scheduleNextCycle(delayToSchedule)
             return
         }
 
-        // Normal silence/no-match while waiting for wake word -> quietly reset and re-arm
         _isReconnecting.value = false
+        _status.value = WakeWordStatus.STARTING
         _engineState.value = WakeEngineState.STARTING
         scheduleNextCycle(INITIAL_RETRY_DELAY_MS)
     }
@@ -435,6 +463,7 @@ class AriyaWakeWordService : Service() {
         if (matchedTranscript != null) {
             handleWakeWordDetected(matchedTranscript)
         } else if (shouldKeepListening && !isStopRequested && !pausedForForegroundMic && !isHandlingWakeTrigger) {
+            _status.value = WakeWordStatus.STARTING
             _engineState.value = WakeEngineState.STARTING
             scheduleNextCycle(INITIAL_RETRY_DELAY_MS)
         }
@@ -455,12 +484,14 @@ class AriyaWakeWordService : Service() {
         _consecutiveFailures.value = 0
         _isReconnecting.value = false
         _wakeErrorAfterRetries.value = null
+        _lastErrorCode.value = null
     }
 
     private fun handleWakeWordDetected(transcript: String) {
         if (isHandlingWakeTrigger) return
         isHandlingWakeTrigger = true
         _isListeningForWake.value = false
+        _status.value = WakeWordStatus.DETECTED
         mainHandler.removeCallbacks(restartRunnable)
         mainHandler.removeCallbacks(wakeReplyFallbackRunnable)
 
@@ -472,14 +503,15 @@ class AriyaWakeWordService : Service() {
             isHandlingWakeTrigger = false
             launchVoiceScreen(autoListen = false, quickCommand = followUp)
             if (shouldKeepListening && !isStopRequested) {
+                _status.value = WakeWordStatus.STARTING
                 _engineState.value = WakeEngineState.STARTING
                 scheduleNextCycle(3500L)
             }
             return
         }
 
-        // Pause background wake cycles during greeting TTS + foreground mic handoff
         pausedForForegroundMic = true
+        _status.value = WakeWordStatus.PAUSED_FOR_SESSION
         _engineState.value = WakeEngineState.STARTING
         val replyPhrase = LocalizedStrings.forLanguage(currentAiLanguage).wakeWordGreetingReply
         val engine = tts
@@ -524,6 +556,7 @@ class AriyaWakeWordService : Service() {
         isRecognitionInFlight = false
         _isListeningForWake.value = false
         _isRunning.value = false
+        _status.value = WakeWordStatus.IDLE
         _engineState.value = WakeEngineState.STOPPED
         resetBackoffAndFailures()
         mainHandler.removeCallbacks(restartRunnable)
@@ -596,6 +629,7 @@ class AriyaWakeWordService : Service() {
         _isListeningForWake.value = false
         _isRunning.value = false
         _isReconnecting.value = false
+        _status.value = WakeWordStatus.IDLE
         _engineState.value = WakeEngineState.STOPPED
         mainHandler.removeCallbacksAndMessages(null)
         if (batteryReceiverRegistered) {
@@ -619,8 +653,8 @@ class AriyaWakeWordService : Service() {
         const val ACTION_RESUME = "com.example.ariya.ACTION_RESUME_WAKE_WORD"
         const val ACTION_RETRY = "com.example.ariya.ACTION_RETRY_WAKE_WORD"
 
-        internal const val INITIAL_RETRY_DELAY_MS = 500L
-        internal const val MAX_RETRY_DELAY_MS = 5000L
+        internal const val INITIAL_RETRY_DELAY_MS = 1000L
+        internal const val MAX_RETRY_DELAY_MS = 6000L
         internal const val MAX_RETRIES_BEFORE_ERROR = 5
 
         private val wakePhrases = listOf(
@@ -643,6 +677,12 @@ class AriyaWakeWordService : Service() {
 
         @Volatile
         private var isStopRequested = false
+
+        private val _status = MutableStateFlow(WakeWordStatus.IDLE)
+        val status: StateFlow<WakeWordStatus> = _status.asStateFlow()
+
+        private val _lastErrorCode = MutableStateFlow<Int?>(null)
+        val lastErrorCode: StateFlow<Int?> = _lastErrorCode.asStateFlow()
 
         private val _engineState = MutableStateFlow(WakeEngineState.STOPPED)
         val engineState: StateFlow<WakeEngineState> = _engineState.asStateFlow()
@@ -682,9 +722,9 @@ class AriyaWakeWordService : Service() {
                 val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                 val scale = (sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
-                val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-                val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    status == BatteryManager.BATTERY_STATUS_FULL
+                val statusVal = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val isCharging = statusVal == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    statusVal == BatteryManager.BATTERY_STATUS_FULL
                 if (level < 0) return false to 100
                 val pct = ((level * 100f) / scale).toInt().coerceIn(0, 100)
                 val isLow = pct <= AriyaConstants.LOW_BATTERY_THRESHOLD_PERCENT && !isCharging
@@ -696,12 +736,13 @@ class AriyaWakeWordService : Service() {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 return AssistantStatus.WakeEngineNotInstalled
             }
-            return when (_engineState.value) {
-                WakeEngineState.STOPPED -> AssistantStatus.Idle
-                WakeEngineState.STARTING, WakeEngineState.RECONNECTING -> AssistantStatus.WakeEngineStarting
-                WakeEngineState.LISTENING -> AssistantStatus.WakeListening
-                WakeEngineState.FAILED -> {
-                    val err = _wakeErrorAfterRetries.value
+            return when (_status.value) {
+                WakeWordStatus.IDLE -> AssistantStatus.Idle
+                WakeWordStatus.STARTING, WakeWordStatus.RECONNECTING -> AssistantStatus.WakeEngineStarting
+                WakeWordStatus.LISTENING, WakeWordStatus.DETECTED -> AssistantStatus.WakeListening
+                WakeWordStatus.PAUSED_FOR_SESSION -> AssistantStatus.Idle
+                WakeWordStatus.FAILED -> {
+                    val err = _wakeErrorAfterRetries.value ?: _lastErrorCode.value
                     val errType = if (err == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         ErrorType.MIC_PERMISSION_DENIED
                     } else {
@@ -737,6 +778,7 @@ class AriyaWakeWordService : Service() {
             ) == PackageManager.PERMISSION_GRANTED
             if (!hasMic) return
             isStopRequested = false
+            _status.value = WakeWordStatus.STARTING
             _engineState.value = WakeEngineState.STARTING
             val intent = Intent(context, AriyaWakeWordService::class.java).apply {
                 action = ACTION_START
@@ -753,9 +795,11 @@ class AriyaWakeWordService : Service() {
             _isRunning.value = false
             _isListeningForWake.value = false
             _isReconnecting.value = false
+            _status.value = WakeWordStatus.IDLE
             _engineState.value = WakeEngineState.STOPPED
             _consecutiveFailures.value = 0
             _wakeErrorAfterRetries.value = null
+            _lastErrorCode.value = null
             _currentBackoffMs.value = INITIAL_RETRY_DELAY_MS
         }
 
@@ -768,8 +812,10 @@ class AriyaWakeWordService : Service() {
             isStopRequested = false
             _consecutiveFailures.value = 0
             _wakeErrorAfterRetries.value = null
+            _lastErrorCode.value = null
             _currentBackoffMs.value = INITIAL_RETRY_DELAY_MS
             _isReconnecting.value = false
+            _status.value = WakeWordStatus.STARTING
             _engineState.value = WakeEngineState.STARTING
             val intent = Intent(context, AriyaWakeWordService::class.java).apply {
                 action = ACTION_RETRY
@@ -777,9 +823,22 @@ class AriyaWakeWordService : Service() {
             ContextCompat.startForegroundService(context, intent)
         }
 
+        fun retry(context: Context) {
+            retryNow(context)
+        }
+
         fun pauseForForegroundMic(context: Context) {
+            pauseForSession(context)
+        }
+
+        fun resumeAfterForegroundMic(context: Context) {
+            resumeAfterSession(context)
+        }
+
+        fun pauseForSession(context: Context) {
             if (!_isRunning.value || isStopRequested) return
             pausedForForegroundMic = true
+            _status.value = WakeWordStatus.PAUSED_FOR_SESSION
             _isListeningForWake.value = false
             runCatching {
                 context.startService(
@@ -788,9 +847,10 @@ class AriyaWakeWordService : Service() {
             }
         }
 
-        fun resumeAfterForegroundMic(context: Context) {
+        fun resumeAfterSession(context: Context) {
             if (!_isRunning.value || isStopRequested) return
             pausedForForegroundMic = false
+            _status.value = WakeWordStatus.STARTING
             runCatching {
                 context.startService(
                     Intent(context, AriyaWakeWordService::class.java).apply { action = ACTION_RESUME }

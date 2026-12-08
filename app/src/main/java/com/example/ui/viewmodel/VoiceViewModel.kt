@@ -197,9 +197,12 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setVoiceScreenActive(active: Boolean) {
         _isVoiceScreenActive.value = active
-        if (!active) {
+        if (active) {
+            AriyaWakeWordService.pauseForSession(container.appContext)
+        } else {
             userInterrupted = true
             speechManager.stopListening()
+            AriyaWakeWordService.resumeAfterSession(container.appContext)
         }
     }
 
@@ -276,6 +279,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         _activeErrorType.value = null
         activeVoiceJob?.cancel()
         speechManager.stopSpeaking()
+        AriyaWakeWordService.pauseForSession(container.appContext)
 
         activeVoiceJob = viewModelScope.launch {
             val prefs = container.preferencesRepository.preferences.first()

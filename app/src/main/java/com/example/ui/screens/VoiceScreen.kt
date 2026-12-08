@@ -94,6 +94,7 @@ import com.example.model.AppLanguage
 import com.example.model.VoicePersona
 import com.example.service.AriyaWakeWordService
 import com.example.service.WakeEngineState
+import com.example.service.WakeWordStatus
 import com.example.ui.components.AriyaOrbAvatar
 import com.example.ui.components.AriyaScreenBackground
 import com.example.ui.components.AriyaTopBar
@@ -147,6 +148,8 @@ fun VoiceScreen(
     val wakeCount by AriyaWakeWordService.wakeCount.collectAsStateWithLifecycle()
     val isLowBatteryPaused by AriyaWakeWordService.lowBatteryPaused.collectAsStateWithLifecycle()
     val batteryPercent by AriyaWakeWordService.batteryPercent.collectAsStateWithLifecycle()
+    val wakeStatus by AriyaWakeWordService.status.collectAsStateWithLifecycle()
+    val isWakeFailed = wakeStatus == WakeWordStatus.FAILED
 
     var showMicRationale by remember { mutableStateOf(false) }
     var showBatteryOptDialog by remember { mutableStateOf(false) }
@@ -734,12 +737,16 @@ fun VoiceScreen(
                             )
                             if (isWakeFailed) {
                                 OutlinedButton(
-                                    onClick = { AriyaWakeWordService.retryNow(context) },
+                                    onClick = { AriyaWakeWordService.retry(context) },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = AriyaTheme.colors.gold
+                                    ),
+                                    border = BorderStroke(1.dp, AriyaTheme.colors.gold),
                                     modifier = Modifier.testTag("voice_wake_word_retry_button")
                                 ) {
-                                    Icon(Icons.Filled.Refresh, contentDescription = strings.retry, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Refresh, contentDescription = strings.retry, tint = AriyaTheme.colors.gold, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.retry)
+                                    Text(strings.retry, color = AriyaTheme.colors.gold)
                                 }
                             } else if (isWakeRunning || wakeEngineState != WakeEngineState.STOPPED) {
                                 OutlinedButton(

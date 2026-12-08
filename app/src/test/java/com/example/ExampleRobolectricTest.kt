@@ -26,6 +26,7 @@ import com.example.model.GameVoiceAction
 import com.example.security.SecureVault
 import com.example.service.AriyaWakeWordService
 import com.example.service.WakeEngineState
+import com.example.service.WakeWordStatus
 import com.example.voice.AriyaSpeechManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -42,17 +43,17 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class ExampleRobolectricTest {
 
     @Test
-    fun `read string and v6_1 version from context`() {
+    fun `read string and v6_2 version from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("Ariya AI", appName)
-        assertEquals(10, BuildConfig.VERSION_CODE)
-        assertEquals("6.1", BuildConfig.VERSION_NAME)
-        assertEquals("ARIYA AI V6.1", LocalizedStrings.forLanguage(AppLanguage.BENGALI).appHeaderVersion)
+        assertEquals(11, BuildConfig.VERSION_CODE)
+        assertEquals("6.2", BuildConfig.VERSION_NAME)
+        assertEquals("ARIYA AI V6.2", LocalizedStrings.forLanguage(AppLanguage.BENGALI).appHeaderVersion)
     }
 
     @Test
@@ -219,30 +220,32 @@ class ExampleRobolectricTest {
             assertFalse(AriyaWakeWordService.isListeningForWake.value)
             assertEquals(WakeEngineState.STARTING, AriyaWakeWordService.engineState.value)
 
-            // 1st ERROR_SERVER_DISCONNECTED (11) -> schedules 500ms, stays RECONNECTING, no red error
+            // 1st ERROR_SERVER_DISCONNECTED (11) -> schedules 1000ms, stays RECONNECTING, no red error
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
             assertTrue(AriyaWakeWordService.isRunning.value)
             assertTrue(AriyaWakeWordService.isReconnecting.value)
             assertEquals(WakeEngineState.RECONNECTING, AriyaWakeWordService.engineState.value)
+            assertEquals(WakeWordStatus.RECONNECTING, AriyaWakeWordService.status.value)
+            assertEquals(SpeechRecognizer.ERROR_SERVER_DISCONNECTED, AriyaWakeWordService.lastErrorCode.value)
             assertEquals(1, AriyaWakeWordService.consecutiveFailures.value)
-            assertEquals(500L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(1000L, AriyaWakeWordService.currentBackoffMs.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
             assertTrue(
                 Shadows.shadowOf(Looper.getMainLooper()).nextScheduledTaskTime > java.time.Duration.ZERO
             )
 
-            // 2nd..4th failures -> exponential backoff 1000, 2000, 4000
+            // 2nd..4th failures -> exponential backoff 2000, 4000, 6000 (capped at 6000L)
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
-            assertEquals(1000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(2000L, AriyaWakeWordService.currentBackoffMs.value)
             assertEquals(WakeEngineState.RECONNECTING, AriyaWakeWordService.engineState.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
 
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
-            assertEquals(2000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(4000L, AriyaWakeWordService.currentBackoffMs.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
 
             service.handleRecognitionError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
-            assertEquals(4000L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(6000L, AriyaWakeWordService.currentBackoffMs.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
 
             // 5th failure STOPS infinite retry loop cleanly and transitions to FAILED
@@ -252,6 +255,7 @@ class ExampleRobolectricTest {
             assertFalse(AriyaWakeWordService.isListeningForWake.value)
             assertFalse(service.shouldKeepListening)
             assertEquals(WakeEngineState.FAILED, AriyaWakeWordService.engineState.value)
+            assertEquals(WakeWordStatus.FAILED, AriyaWakeWordService.status.value)
             assertEquals(SpeechRecognizer.ERROR_SERVER_DISCONNECTED, AriyaWakeWordService.wakeErrorAfterRetries.value)
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(6000))
             assertEquals(WakeEngineState.FAILED, AriyaWakeWordService.engineState.value)
@@ -266,11 +270,11 @@ class ExampleRobolectricTest {
             assertEquals(0, AriyaWakeWordService.consecutiveFailures.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
             assertTrue(service.shouldKeepListening)
-            assertEquals(WakeEngineState.STARTING, AriyaWakeWordService.engineState.value)
+            assertEquals(WakeWordStatus.STARTING, AriyaWakeWordService.status.value)
 
-            // Successful listen resets backoff back to 500ms and clears failure count & error
+            // Successful listen resets backoff back to 1000ms and clears failure count & error
             service.handleRecognitionResults(listOf("hello ariya"))
-            assertEquals(500L, AriyaWakeWordService.currentBackoffMs.value)
+            assertEquals(1000L, AriyaWakeWordService.currentBackoffMs.value)
             assertEquals(0, AriyaWakeWordService.consecutiveFailures.value)
             assertFalse(AriyaWakeWordService.isReconnecting.value)
             assertNull(AriyaWakeWordService.wakeErrorAfterRetries.value)
